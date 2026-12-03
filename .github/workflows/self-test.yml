@@ -1,0 +1,80 @@
+name: Self-test
+
+# Runs the actions from this checkout end to end: plan a matrix, run each group, then check the
+# results. Runs on main read the timings earlier runs uploaded, which exercises history.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      group-count: ${{ steps.plan.outputs.group-count }}
+      units: ${{ steps.plan.outputs.units }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: plan
+        uses: ./plan
+        with:
+          pool: self-test
+          package-json: test/fixtures/package.json
+          script-prefix: "unit:"
+          exclude: skipped-*
+          units: extra-unit
+          seed-file: test/fixtures/seed.json
+          overhead-seconds: "5"
+          max-group-seconds: "50"
+
+  run:
+    needs: plan
+    name: run (${{ matrix.name }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./run
+        with:
+          pool: self-test
+          group: ${{ matrix.group }}
+          units: ${{ matrix.units }}
+          planned-seconds: ${{ matrix.estimate }}
+          overhead-seconds: "5"
+          retention-days: "3"
+          command: node -e "setTimeout(() => console.log('ran', process.env.CARPOOL_UNIT, '{unit}'), 1000 + Math.random() * 3000)"
+
+  verify:
+    needs: [plan, run]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check the plan covered every unit exactly once
+        env:
+          MATRIX: ${{ needs.plan.outputs.matrix }}
+          UNITS: ${{ needs.plan.outputs.units }}
+        run: |
+          planned=$(jq -r '.include[].units' <<< "$MATRIX" | tr ' ' '\n' | sort)
+          expected=$(tr ' ' '\n' <<< "$UNITS" | sort)
+          if [ "$planned" != "$expected" ]; then
+            echo "::error::Planned units differ from resolved units"
+            diff <(echo "$expected") <(echo "$planned")
+            exit 1
+          fi
+          if grep -q '^skipped-' <<< "$planned"; then
+            echo "::error::An excluded unit was planned"
+            exit 1
+          fi
+          echo "Planned $(wc -l <<< "$planned") units in ${{ needs.plan.outputs.group-count }} groups."

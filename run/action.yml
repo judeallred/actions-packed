@@ -1,0 +1,64 @@
+name: Carpool run
+description: Run one carpool group's units one after another, record their timings, and report every failure.
+author: Jude Allred
+branding:
+  icon: users
+  color: blue
+
+inputs:
+  units:
+    description: Units to run, separated by spaces, commas, or newlines. Usually matrix.units from the plan action.
+    required: true
+  command:
+    description: Command to run for each unit. `{unit}` is replaced with the unit name, which is also exported as CARPOOL_UNIT.
+    required: true
+  group:
+    description: Group identifier, usually matrix.group. Names the timing artifact.
+    required: false
+    default: ""
+  pool:
+    description: Must match the plan action's pool.
+    required: false
+    default: default
+  shell:
+    description: Shell that runs each command, bash or sh.
+    required: false
+    default: bash
+  working-directory:
+    description: Directory to run commands in.
+    required: false
+    default: ""
+  fail-fast:
+    description: Stop at the first failed unit instead of running the rest.
+    required: false
+    default: "false"
+  upload-timings:
+    description: Upload this group's timings as an artifact for future plans.
+    required: false
+    default: "true"
+  retention-days:
+    description: How long to keep the timing artifact.
+    required: false
+    default: "7"
+  planned-seconds:
+    description: The plan's estimate for this group, usually matrix.estimate. Enables a warning when the group bills more than planned.
+    required: false
+    default: "0"
+  overhead-seconds:
+    description: Same value as the plan action's overhead-seconds.
+    required: false
+    default: "20"
+  granularity-seconds:
+    description: Same value as the plan action's granularity-seconds.
+    required: false
+    default: "60"
+
+outputs:
+  failed:
+    description: Units that failed, space-separated.
+  total-seconds:
+    description: Total time spent running units, in seconds.
+
+runs:
+  using: node24
+  main: dist/index.mjs

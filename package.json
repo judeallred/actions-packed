@@ -1,0 +1,40 @@
+{
+  "name": "carpool-action",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Pack short CI jobs onto shared runners to cut billed minutes.",
+  "license": "MIT",
+  "author": "Jude Allred",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/judeallred/carpool-action.git"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "packageManager": "pnpm@11.18.0",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "check": "pnpm run lint && pnpm run typecheck && pnpm run test && pnpm run build",
+    "format": "biome format --write .",
+    "lint": "biome check .",
+    "lint:fix": "biome check --write .",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@actions/artifact": "6.3.1",
+    "@actions/core": "3.0.1",
+    "@actions/exec": "3.0.0",
+    "@actions/github": "9.1.1"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.9",
+    "@types/node": "26.6.11",
+    "esbuild": "0.28.2",
+    "typescript": "7.0.2",
+    "vitest": "5.1.2"
+  }
+}

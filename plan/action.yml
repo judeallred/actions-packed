@@ -1,0 +1,98 @@
+name: Carpool plan
+description: Pack units of CI work into groups that minimize billed runner minutes, and output a job matrix.
+author: Jude Allred
+branding:
+  icon: users
+  color: blue
+
+inputs:
+  units:
+    description: Units to pack, separated by spaces, commas, or newlines. Combined with package-json discovery.
+    required: false
+    default: ""
+  package-json:
+    description: Path to a package.json whose scripts define units. Each script starting with script-prefix is a unit named by the rest of the script name.
+    required: false
+    default: ""
+  script-prefix:
+    description: Script name prefix used with package-json, for example "test:integration:".
+    required: false
+    default: ""
+  exclude:
+    description: Unit names or globs to leave out, separated by spaces, commas, or newlines. `*` matches any run of characters.
+    required: false
+    default: ""
+  seed-file:
+    description: 'JSON file of `{ "unit": seconds }` estimates, used for units that have no timing history yet.'
+    required: false
+    default: ""
+  pool:
+    description: Name that separates this carpool's timings from others in the same workflow. Must match the run action's pool.
+    required: false
+    default: default
+  history:
+    description: Read timings recorded by the run action in recent runs of this workflow.
+    required: false
+    default: "true"
+  history-workflow:
+    description: Workflow file to read history from. Defaults to the workflow this run was started from.
+    required: false
+    default: ""
+  history-branches:
+    description: Branches to read history from, separated by spaces, commas, or newlines. Defaults to the repository's default branch.
+    required: false
+    default: ""
+  history-runs:
+    description: How many recent completed runs to read timings from.
+    required: false
+    default: "5"
+  token:
+    description: "Token with `actions: read`, used to read history."
+    required: false
+    default: ${{ github.token }}
+  granularity-seconds:
+    description: Billing increment in seconds. Each job is billed in whole increments, rounded up.
+    required: false
+    default: "60"
+  overhead-seconds:
+    description: Fixed setup time every job spends before its first unit starts, in seconds.
+    required: false
+    default: "20"
+  headroom-seconds:
+    description: Margin kept below each billing boundary so ordinary variance does not cross it, in seconds.
+    required: false
+    default: "10"
+  max-group-seconds:
+    description: The longest a group may run, setup included. 0 means the longest single unit plus setup, so packing never lengthens the slowest job.
+    required: false
+    default: "0"
+  max-groups:
+    description: Upper bound on the number of groups. 0 means no limit.
+    required: false
+    default: "0"
+  percentile:
+    description: Which percentile of a unit's recorded times to plan with.
+    required: false
+    default: "75"
+  default-seconds:
+    description: Estimate for a unit with no history and no seed, in seconds.
+    required: false
+    default: "90"
+
+outputs:
+  matrix:
+    description: 'JSON for strategy.matrix: { "include": [{ "group", "name", "units", "estimate" }] }.'
+  group-count:
+    description: Number of groups.
+  billed-increments:
+    description: Estimated billing increments per run with this plan.
+  baseline-billed-increments:
+    description: Estimated billing increments per run with one unit per job.
+  units:
+    description: Every unit planned, space-separated.
+  units-without-history:
+    description: Units planned from a seed or default estimate, space-separated.
+
+runs:
+  using: node24
+  main: dist/index.mjs

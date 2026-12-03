@@ -1,0 +1,15 @@
+{
+  "name": "carpool-self-test-fixture",
+  "private": true,
+  "scripts": {
+    "unit:alpha": "echo alpha",
+    "unit:bravo": "echo bravo",
+    "unit:charlie": "echo charlie",
+    "unit:delta": "echo delta",
+    "unit:echo": "echo echo",
+    "unit:foxtrot": "echo foxtrot",
+    "unit:golf": "echo golf",
+    "unit:skipped-hotel": "echo skipped",
+    "other:india": "echo not a unit"
+  }
+}
