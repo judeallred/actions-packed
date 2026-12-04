@@ -106952,6 +106952,54 @@ function timingArtifactName(pool, group, attempt) {
 function billedIncrements(seconds, granularitySeconds) {
   return Math.max(1, Math.ceil(seconds / granularitySeconds));
 }
+function normalQuantile(p) {
+  if (!(p > 0 && p < 1)) {
+    throw new Error(`normalQuantile needs 0 < p < 1, got ${p}`);
+  }
+  const a = [
+    -39.69683028665376,
+    220.9460984245205,
+    -275.9285104469687,
+    138.357751867269,
+    -30.66479806614716,
+    2.506628277459239
+  ];
+  const b = [
+    -54.47609879822406,
+    161.5858368580409,
+    -155.6989798598866,
+    66.80131188771972,
+    -13.28068155288572
+  ];
+  const c = [
+    -0.007784894002430293,
+    -0.3223964580411365,
+    -2.400758277161838,
+    -2.549732539343734,
+    4.374664141464968,
+    2.938163982698783
+  ];
+  const d = [0.007784695709041462, 0.3224671290700398, 2.445134137142996, 3.754408661907416];
+  const [a0, a1, a2, a3, a4, a5] = a;
+  const [b0, b1, b2, b3, b4] = b;
+  const [c0, c1, c2, c3, c4, c5] = c;
+  const [d0, d1, d2, d3] = d;
+  const tail = (q2) => (((((c0 * q2 + c1) * q2 + c2) * q2 + c3) * q2 + c4) * q2 + c5) / ((((d0 * q2 + d1) * q2 + d2) * q2 + d3) * q2 + 1);
+  if (p < 0.02425) {
+    return tail(Math.sqrt(-2 * Math.log(p)));
+  }
+  if (p > 1 - 0.02425) {
+    return -tail(Math.sqrt(-2 * Math.log(1 - p)));
+  }
+  const q = p - 0.5;
+  const r = q * q;
+  return (((((a0 * r + a1) * r + a2) * r + a3) * r + a4) * r + a5) * q / (((((b0 * r + b1) * r + b2) * r + b3) * r + b4) * r + 1);
+}
+var RUN_FACTOR_POINTS = 24;
+var RUN_FACTOR_NODES = Array.from(
+  { length: RUN_FACTOR_POINTS },
+  (_2, i) => normalQuantile((i + 0.5) / RUN_FACTOR_POINTS)
+);
 
 // src/units.ts
 var SAFE_UNIT_NAME = /^[A-Za-z0-9][A-Za-z0-9._:@/+=-]*$/;
@@ -107076,7 +107124,14 @@ async function main() {
     warning(warning2, { title: "Carpool group ran long" });
   }
   if (booleanInput("upload-timings", true)) {
-    const record = { version: 1, pool, group, units: result.timings };
+    const runner = process.env.RUNNER_NAME;
+    const record = {
+      version: 1,
+      pool,
+      group,
+      units: result.timings,
+      ...runner ? { runner } : {}
+    };
     const directory = await mkdtemp(join4(tmpdir(), "carpool-"));
     const file = join4(directory, "timings.json");
     await writeFile2(file, `${JSON.stringify(record, null, 2)}

@@ -1,27 +1,28 @@
 import { describe, expect, it } from 'vitest';
+import type { RunSample } from '../src/model.js';
 import { groupLabel, timingArtifactName, timingArtifactPoolPrefix } from '../src/naming.js';
-import { buildPlan, planSummary } from '../src/plan.js';
+import { buildPlan, MIN_OVERHEAD_SAMPLES, type PlanOptions, planSummary } from '../src/plan.js';
 
-const options = {
+const options: PlanOptions = {
   granularitySeconds: 60,
   overheadSeconds: 20,
-  headroomSeconds: 10,
+  headroomSeconds: 0,
   maxGroupSeconds: 180,
   maxGroups: 0,
-  percentile: 75,
   defaultSeconds: 90,
+  runFactor: false,
 };
+
+const runs = (count: number, entries: Record<string, number>): RunSample[] =>
+  Array.from({ length: count }, () => new Map(Object.entries(entries)));
 
 describe('buildPlan', () => {
   it('produces a matrix the run action can consume', () => {
     const plan = buildPlan(
       ['a', 'b', 'c'],
-      new Map([
-        ['a', [60]],
-        ['b', [50]],
-        ['c', [40]],
-      ]),
+      runs(3, { a: 60, b: 50, c: 40 }),
       new Map(),
+      [],
       options,
     );
     const units = plan.matrix.include.flatMap((entry) => entry.units.split(' ')).sort();
@@ -34,7 +35,7 @@ describe('buildPlan', () => {
 
   it('pads group numbers so they sort', () => {
     const many = Array.from({ length: 12 }, (_, i) => `u${i}`);
-    const plan = buildPlan(many, new Map(), new Map(), {
+    const plan = buildPlan(many, [], new Map(), [], {
       ...options,
       maxGroupSeconds: 120,
       defaultSeconds: 95,
@@ -43,14 +44,30 @@ describe('buildPlan', () => {
   });
 
   it('refuses to plan nothing', () => {
-    expect(() => buildPlan([], new Map(), new Map(), options)).toThrow(/No units/);
+    expect(() => buildPlan([], [], new Map(), [], options)).toThrow(/No units/);
   });
 
-  it('reports units planned without history', () => {
-    const plan = buildPlan(['a', 'b'], new Map([['a', [30]]]), new Map(), options);
-    expect(planSummary(plan, 60)).toMatch(
-      /1 units have no timing history yet.*b \(90 s, default\)/s,
+  it('learns setup time once there are enough measured jobs', () => {
+    const few = buildPlan(['a'], runs(3, { a: 30 }), new Map(), [40, 42], options);
+    expect(few.overheadSource).toBe('configured');
+    expect(few.overheadSeconds).toBe(20);
+    const enough = buildPlan(
+      ['a'],
+      runs(3, { a: 30 }),
+      new Map(),
+      Array.from({ length: MIN_OVERHEAD_SAMPLES }, (_, i) => 40 + i),
+      options,
     );
+    expect(enough.overheadSource).toBe('learned');
+    expect(enough.overheadSeconds).toBe(41);
+  });
+
+  it('reports units planned without history and units with thin history', () => {
+    const plan = buildPlan(['a', 'b'], runs(1, { a: 30 }), new Map(), [], options);
+    const text = planSummary(plan, 60);
+    expect(text).toMatch(/1 units have no timing history yet.*b \(90 s, default\)/s);
+    expect(text).toMatch(/fewer than 3 samples.*: a/s);
+    expect(text).toMatch(/Setup per job: 20 s \(configured\)/);
   });
 });
 

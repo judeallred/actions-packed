@@ -55,25 +55,25 @@ inputs:
     required: false
     default: "60"
   overhead-seconds:
-    description: Fixed setup time every job spends before its first unit starts, in seconds.
+    description: Setup time every job spends outside its units, in seconds. Used until history has at least 3 measured jobs, after which the plan learns it.
     required: false
     default: "20"
   headroom-seconds:
-    description: Margin kept below each billing boundary so ordinary variance does not cross it, in seconds.
+    description: Extra seconds added to every group before costing it. The noise model already plans for ordinary variance, so this is rarely needed.
     required: false
-    default: "10"
+    default: "0"
   max-group-seconds:
-    description: The longest a group may run, setup included. 0 means the longest single unit plus setup, so packing never lengthens the slowest job.
+    description: The longest a group may typically run, setup included. 0 means the slowest unit's typical time plus setup, so packing never lengthens the slowest job in a typical run.
     required: false
     default: "0"
   max-groups:
     description: Upper bound on the number of groups. 0 means no limit.
     required: false
     default: "0"
-  percentile:
-    description: Which percentile of a unit's recorded times to plan with.
+  plan-for-slow-runs:
+    description: Also plan for whole runs being slower or faster than usual, not only for each unit's own variation. Off by default because it favors fewer, longer groups.
     required: false
-    default: "75"
+    default: "false"
   default-seconds:
     description: Estimate for a unit with no history and no seed, in seconds.
     required: false
@@ -85,9 +85,13 @@ outputs:
   group-count:
     description: Number of groups.
   billed-increments:
-    description: Estimated billing increments per run with this plan.
+    description: Billing increments per run with this plan in a typical run.
+  expected-billed-increments:
+    description: Expected billing increments per run, averaged over run-to-run variation.
   baseline-billed-increments:
     description: Estimated billing increments per run with one unit per job.
+  overhead-seconds:
+    description: Setup time per job the plan used, learned or configured.
   units:
     description: Every unit planned, space-separated.
   units-without-history:

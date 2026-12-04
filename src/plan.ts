@@ -1,6 +1,7 @@
+import { DEFAULT_MODEL_OPTIONS, fitModel, type NoiseModel, type RunSample } from './model.js';
 import { groupLabel } from './naming.js';
 import { type PackOptions, type PackResult, pack } from './pack.js';
-import { type EstimateOptions, type ResolvedEstimate, resolveEstimates } from './timings.js';
+import { median } from './timings.js';
 
 export interface MatrixEntry {
   /** Stable within one plan; use it to name the job and the timing artifact. */
@@ -8,27 +9,53 @@ export interface MatrixEntry {
   readonly name: string;
   /** Space-separated unit names, ready to pass to the run action. */
   readonly units: string;
-  /** Expected job duration in seconds, setup included. */
+  /** Typical job duration in seconds, setup included. */
   readonly estimate: number;
 }
 
+export interface PlanOptions extends Omit<PackOptions, 'runLogSigma' | 'overheadSeconds'> {
+  /** Setup time to plan with until history has enough job timings to learn it. */
+  readonly overheadSeconds: number;
+  readonly defaultSeconds: number;
+  /** Plan for run-wide slowdowns as well as each unit's own variation. */
+  readonly runFactor: boolean;
+}
+
+/** How many measured jobs it takes before learned setup time replaces the configured value. */
+export const MIN_OVERHEAD_SAMPLES = 3;
+
 export interface Plan {
-  readonly estimates: readonly ResolvedEstimate[];
+  readonly model: NoiseModel;
   readonly result: PackResult;
   readonly matrix: { readonly include: readonly MatrixEntry[] };
+  readonly overheadSeconds: number;
+  readonly overheadSource: 'learned' | 'configured';
 }
 
 export function buildPlan(
   units: readonly string[],
-  samples: ReadonlyMap<string, readonly number[]>,
+  runs: readonly RunSample[],
   seed: ReadonlyMap<string, number>,
-  options: PackOptions & EstimateOptions,
+  overheadSamples: readonly number[],
+  options: PlanOptions,
 ): Plan {
   if (units.length === 0) {
     throw new Error('No units to plan. Check the units, package-json, and exclude inputs.');
   }
-  const estimates = resolveEstimates(units, samples, seed, options);
-  const result = pack(estimates, options);
+  const model = fitModel(units, runs, seed, {
+    ...DEFAULT_MODEL_OPTIONS,
+    defaultSeconds: options.defaultSeconds,
+  });
+  const learned = overheadSamples.length >= MIN_OVERHEAD_SAMPLES;
+  const overheadSeconds = learned ? median(overheadSamples) : options.overheadSeconds;
+  const result = pack(model.units, {
+    granularitySeconds: options.granularitySeconds,
+    overheadSeconds,
+    headroomSeconds: options.headroomSeconds,
+    maxGroupSeconds: options.maxGroupSeconds,
+    maxGroups: options.maxGroups,
+    runLogSigma: options.runFactor ? model.runLogSigma : 0,
+  });
   const width = String(result.groups.length).length;
   const include = result.groups.map((group, index) => ({
     group: String(index + 1).padStart(width, '0'),
@@ -36,31 +63,48 @@ export function buildPlan(
     units: group.units.join(' '),
     estimate: Math.round(group.estimateSeconds),
   }));
-  return { estimates, result, matrix: { include } };
+  return {
+    model,
+    result,
+    matrix: { include },
+    overheadSeconds,
+    overheadSource: learned ? 'learned' : 'configured',
+  };
 }
+
+const percent = (logSigma: number) => `±${Math.round((Math.exp(logSigma) - 1) * 100)}%`;
 
 /** A Markdown report for the job summary. */
 export function planSummary(plan: Plan, granularitySeconds: number): string {
-  const { result, estimates } = plan;
+  const { result, model } = plan;
   const unit = granularitySeconds === 60 ? 'min' : `× ${granularitySeconds} s`;
-  const saved = result.baselineBilledIncrements - result.billedIncrements;
+  const saved = result.baselineExpectedIncrements - result.expectedIncrements;
   const lines = [
     '## Carpool plan',
     '',
-    `${estimates.length} units in ${result.groups.length} groups. Estimated billing: **${result.billedIncrements} ${unit}** per run, against ${result.baselineBilledIncrements} ${unit} with one unit per job (${saved >= 0 ? `${saved} saved` : `${-saved} more`}).`,
+    `${model.units.length} units in ${result.groups.length} groups. Expected billing: **${result.expectedIncrements.toFixed(1)} ${unit}** per run, against ${result.baselineExpectedIncrements.toFixed(1)} ${unit} with one unit per job (${saved >= 0 ? `${saved.toFixed(1)} saved` : `${(-saved).toFixed(1)} more`}).`,
     '',
-    '| Group | Estimate | Billed | Units |',
+    `Setup per job: ${Math.round(plan.overheadSeconds)} s (${plan.overheadSource}). Runs vary as a whole by about ${percent(model.runLogSigma)}, measured over ${model.runs} runs.`,
+    '',
+    '| Group | Typical | Expected billing | Units |',
     '| --- | --- | --- | --- |',
     ...result.groups.map(
       (group, index) =>
-        `| ${index + 1} | ${Math.round(group.estimateSeconds)} s | ${group.billedIncrements} ${unit} | ${group.units.join(', ')} |`,
+        `| ${index + 1} | ${Math.round(group.estimateSeconds)} s | ${group.expectedIncrements.toFixed(2)} ${unit} | ${group.units.join(', ')} |`,
     ),
   ];
-  const missing = estimates.filter((estimate) => estimate.source !== 'history');
+  const missing = model.units.filter((u) => u.source !== 'history');
   if (missing.length > 0) {
     lines.push(
       '',
-      `${missing.length} units have no timing history yet and use a ${missing.some((m) => m.source === 'seed') ? 'seed or default' : 'default'} estimate: ${missing.map((m) => `${m.name} (${Math.round(m.seconds)} s, ${m.source})`).join(', ')}.`,
+      `${missing.length} units have no timing history yet and are planned from a ${missing.some((m) => m.source === 'seed') ? 'seed or default' : 'default'} estimate with a wide spread: ${missing.map((m) => `${m.name} (${Math.round(m.seconds)} s, ${m.source})`).join(', ')}.`,
+    );
+  }
+  const thin = model.units.filter((u) => u.source === 'history' && u.samples < 3);
+  if (thin.length > 0) {
+    lines.push(
+      '',
+      `${thin.length} units have fewer than 3 samples, so their spread leans on the default: ${thin.map((u) => u.name).join(', ')}.`,
     );
   }
   return `${lines.join('\n')}\n`;

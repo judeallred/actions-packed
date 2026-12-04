@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { billedIncrements, type EstimatedUnit, type PackOptions, pack } from '../src/pack.js';
+import {
+  billedIncrements,
+  type EstimatedUnit,
+  normalCdf,
+  normalQuantile,
+  type PackOptions,
+  pack,
+} from '../src/pack.js';
 
 const options = (overrides: Partial<PackOptions> = {}): PackOptions => ({
   granularitySeconds: 60,
@@ -148,5 +155,65 @@ describe('pack invariants on random input', () => {
       const soloRisk = list.reduce((sum, u) => sum + risk(u.seconds + opts.overheadSeconds), 0);
       expect(packedRisk).toBeLessThanOrEqual(soloRisk);
     }
+  });
+});
+
+describe('expected cost', () => {
+  it('matches the rounded-up cost exactly when nothing varies', () => {
+    const result = pack(units(70, 70), options({ maxGroupSeconds: 180 }));
+    expect(result.expectedIncrements).toBe(result.billedIncrements);
+    expect(result.baselineExpectedIncrements).toBe(result.baselineBilledIncrements);
+  });
+
+  it('expects more than the typical bill when a group sits near a boundary', () => {
+    const near = pack([{ name: 'a', seconds: 58, logSigma: 0.2 }], options());
+    expect(near.billedIncrements).toBe(1);
+    expect(near.expectedIncrements).toBeGreaterThan(1.3);
+  });
+
+  it('chooses the layout that is cheaper in expectation, noise included', () => {
+    const noisy = [
+      { name: 'a', seconds: 58, logSigma: 0.3 },
+      { name: 'b', seconds: 57, logSigma: 0.3 },
+    ];
+    const allowed = pack(noisy, options({ maxGroupSeconds: 180 }));
+    const forcedApart = pack(noisy, options({ maxGroupSeconds: 100 }));
+    expect(forcedApart.groups).toHaveLength(2);
+    expect(allowed.expectedIncrements).toBeLessThan(forcedApart.expectedIncrements);
+  });
+
+  it('expects more from a job just under a boundary once runs vary as a whole', () => {
+    const job = [{ name: 'a', seconds: 118 }];
+    const steady = pack(job, options());
+    const variable = pack(job, options({ runLogSigma: 0.2 }));
+    expect(steady.expectedIncrements).toBe(2);
+    expect(variable.expectedIncrements).toBeGreaterThan(2.3);
+  });
+
+  it('is never expected to bill more than one unit per job', () => {
+    const list = Array.from({ length: 25 }, (_, i) => ({
+      name: `n${i}`,
+      seconds: 20 + ((i * 37) % 140),
+      logSigma: 0.05 + ((i * 13) % 30) / 100,
+    }));
+    const result = pack(list, options({ overheadSeconds: 25, runLogSigma: 0.2 }));
+    expect(result.expectedIncrements).toBeLessThanOrEqual(result.baselineExpectedIncrements + 1e-9);
+  });
+});
+
+describe('normalCdf', () => {
+  it('matches known values', () => {
+    expect(normalCdf(0)).toBeCloseTo(0.5, 6);
+    expect(normalCdf(1.959964)).toBeCloseTo(0.975, 5);
+    expect(normalCdf(-1.644854)).toBeCloseTo(0.05, 5);
+  });
+});
+
+describe('normalQuantile', () => {
+  it('inverts the CDF', () => {
+    for (const p of [0.001, 0.02, 0.1, 0.5, 0.8, 0.975, 0.999]) {
+      expect(normalCdf(normalQuantile(p))).toBeCloseTo(p, 6);
+    }
+    expect(() => normalQuantile(0)).toThrow();
   });
 });

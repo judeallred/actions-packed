@@ -1,5 +1,5 @@
 import { timingArtifactPoolPrefix } from './naming.js';
-import { parseTimingRecord, type TimingRecord } from './timings.js';
+import { type JobDuration, parseTimingRecord, type RunRecord } from './timings.js';
 
 /** The calls history needs, kept narrow so tests can supply a fake. */
 export interface HistoryClient {
@@ -8,6 +8,8 @@ export interface HistoryClient {
   listArtifacts(runId: number): Promise<{ id: number; name: string }[]>;
   /** Contents of every file in an artifact. */
   readArtifact(runId: number, artifactId: number): Promise<string[]>;
+  /** Runner name and duration of each job in a run's latest attempt. */
+  listJobs(runId: number): Promise<JobDuration[]>;
 }
 
 export interface HistoryOptions {
@@ -20,7 +22,9 @@ export interface HistoryOptions {
 }
 
 export interface HistoryResult {
-  readonly records: TimingRecord[];
+  readonly records: RunRecord[];
+  /** Job durations per run, for learning setup time. Only runs whose records name a runner. */
+  readonly jobs: Map<number, JobDuration[]>;
   readonly runsRead: number;
   readonly warnings: string[];
 }
@@ -67,31 +71,49 @@ export async function loadHistory(
   const selected = [...runIds].sort((a, b) => b - a).slice(0, options.runs);
   const prefix = timingArtifactPoolPrefix(options.pool);
 
-  const perRun = await mapWithConcurrency(selected, options.concurrency, async (runId) => {
-    const records: TimingRecord[] = [];
-    let artifacts: { id: number; name: string }[];
+  const listed = await mapWithConcurrency(selected, options.concurrency, async (runId) => {
     try {
-      artifacts = (await client.listArtifacts(runId)).filter((a) => a.name.startsWith(prefix));
+      const artifacts = await client.listArtifacts(runId);
+      return artifacts.filter((a) => a.name.startsWith(prefix)).map((a) => ({ runId, ...a }));
     } catch (error) {
       warnings.push(`Could not list artifacts of run ${runId}: ${describe(error)}`);
-      return records;
+      return [];
     }
-    for (const artifact of artifacts) {
+  });
+
+  const downloaded = await mapWithConcurrency(
+    listed.flat(),
+    options.concurrency,
+    async (artifact) => {
+      const records: RunRecord[] = [];
       try {
-        for (const text of await client.readArtifact(runId, artifact.id)) {
+        for (const text of await client.readArtifact(artifact.runId, artifact.id)) {
           const record = parseTimingRecord(text);
           if (record.pool === options.pool) {
-            records.push(record);
+            records.push({ runId: artifact.runId, record });
           }
         }
       } catch (error) {
-        warnings.push(`Skipped artifact ${artifact.name} of run ${runId}: ${describe(error)}`);
+        warnings.push(
+          `Skipped artifact ${artifact.name} of run ${artifact.runId}: ${describe(error)}`,
+        );
       }
+      return records;
+    },
+  );
+  const records = downloaded.flat();
+
+  const jobs = new Map<number, JobDuration[]>();
+  const runsWithRunners = [...new Set(records.filter((r) => r.record.runner).map((r) => r.runId))];
+  await mapWithConcurrency(runsWithRunners, options.concurrency, async (runId) => {
+    try {
+      jobs.set(runId, await client.listJobs(runId));
+    } catch (error) {
+      warnings.push(`Could not list jobs of run ${runId}: ${describe(error)}`);
     }
-    return records;
   });
 
-  return { records: perRun.flat(), runsRead: selected.length, warnings };
+  return { records, jobs, runsRead: selected.length, warnings };
 }
 
 function describe(error: unknown): string {

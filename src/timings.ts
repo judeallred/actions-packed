@@ -1,4 +1,4 @@
-import type { EstimatedUnit } from './pack.js';
+import type { RunSample } from './model.js';
 
 /** What the run action records for one job, and what the plan action reads back as history. */
 export interface TimingRecord {
@@ -6,12 +6,23 @@ export interface TimingRecord {
   readonly pool: string;
   readonly group: string;
   readonly units: readonly UnitTiming[];
+  /**
+   * The runner the job ran on, which the plan matches against the jobs API to learn how long a
+   * job spends outside its units. Absent in records written before it was added.
+   */
+  readonly runner?: string;
 }
 
 export interface UnitTiming {
   readonly name: string;
   readonly seconds: number;
   readonly outcome: 'success' | 'failure';
+}
+
+/** A timing record together with the run it came from. */
+export interface RunRecord {
+  readonly runId: number;
+  readonly record: TimingRecord;
 }
 
 function isUnitTiming(value: unknown): value is UnitTiming {
@@ -44,43 +55,68 @@ export function parseTimingRecord(text: string): TimingRecord {
   if (!Array.isArray(record.units) || !record.units.every(isUnitTiming)) {
     throw new Error('Timing record has malformed units');
   }
-  return { version: 1, pool: record.pool, group: record.group, units: record.units };
+  if (record.runner !== undefined && typeof record.runner !== 'string') {
+    throw new Error('Timing record has a malformed runner');
+  }
+  return {
+    version: 1,
+    pool: record.pool,
+    group: record.group,
+    units: record.units,
+    ...(typeof record.runner === 'string' ? { runner: record.runner } : {}),
+  };
 }
 
-/** Collects successful run times per unit. A failed run may have stopped early, so it is skipped. */
-export function collectSamples(records: readonly TimingRecord[]): Map<string, number[]> {
-  const samples = new Map<string, number[]>();
-  for (const record of records) {
+/**
+ * One sample map per run: each unit's successful run time. A failed run may have stopped early,
+ * so it is skipped. A unit seen twice in a run (a re-run attempt) keeps the later time.
+ */
+export function runSamples(records: readonly RunRecord[]): RunSample[] {
+  const byRun = new Map<number, Map<string, number>>();
+  for (const { runId, record } of records) {
+    const run = byRun.get(runId) ?? new Map<string, number>();
     for (const unit of record.units) {
-      if (unit.outcome !== 'success') {
-        continue;
+      if (unit.outcome === 'success') {
+        run.set(unit.name, unit.seconds);
       }
-      const list = samples.get(unit.name) ?? [];
-      list.push(unit.seconds);
-      samples.set(unit.name, list);
+    }
+    byRun.set(runId, run);
+  }
+  return [...byRun.entries()]
+    .sort(([a], [b]) => a - b)
+    .map(([, run]) => run)
+    .filter((run) => run.size > 0);
+}
+
+export interface JobDuration {
+  readonly runner: string;
+  readonly seconds: number;
+}
+
+/**
+ * How long each recorded job spent outside its units: checkout, install, cache restore, artifact
+ * upload, and runner startup. Matched by runner name, which is unique per job.
+ */
+export function overheadSamples(
+  records: readonly RunRecord[],
+  jobs: ReadonlyMap<number, readonly JobDuration[]>,
+): number[] {
+  const samples: number[] = [];
+  for (const { runId, record } of records) {
+    if (!record.runner) {
+      continue;
+    }
+    const job = jobs.get(runId)?.find((candidate) => candidate.runner === record.runner);
+    if (!job) {
+      continue;
+    }
+    const work = record.units.reduce((sum, unit) => sum + unit.seconds, 0);
+    const overhead = job.seconds - work;
+    if (overhead >= 0) {
+      samples.push(overhead);
     }
   }
   return samples;
-}
-
-/** Nearest-rank percentile of a non-empty list. */
-export function percentile(values: readonly number[], p: number): number {
-  if (values.length === 0) {
-    throw new Error('Cannot take a percentile of no values');
-  }
-  if (!(p >= 0 && p <= 100)) {
-    throw new Error(`Percentile must be between 0 and 100, got ${p}`);
-  }
-  const sorted = [...values].sort((a, b) => a - b);
-  const rank = Math.max(1, Math.ceil((p / 100) * sorted.length));
-  return sorted[Math.min(sorted.length, rank) - 1] as number;
-}
-
-export type EstimateSource = 'history' | 'seed' | 'default';
-
-export interface ResolvedEstimate extends EstimatedUnit {
-  readonly source: EstimateSource;
-  readonly samples: number;
 }
 
 /** Parses a seed file of `{ "unit": seconds }`, used when a unit has no history yet. */
@@ -101,32 +137,14 @@ export function parseSeed(text: string): Map<string, number> {
   return seed;
 }
 
-export interface EstimateOptions {
-  readonly percentile: number;
-  readonly defaultSeconds: number;
-}
-
-/** History first, then the seed, then the default. */
-export function resolveEstimates(
-  units: readonly string[],
-  samples: ReadonlyMap<string, readonly number[]>,
-  seed: ReadonlyMap<string, number>,
-  options: EstimateOptions,
-): ResolvedEstimate[] {
-  return units.map((name) => {
-    const history = samples.get(name);
-    if (history && history.length > 0) {
-      return {
-        name,
-        seconds: percentile(history, options.percentile),
-        source: 'history',
-        samples: history.length,
-      };
-    }
-    const seeded = seed.get(name);
-    if (seeded !== undefined) {
-      return { name, seconds: seeded, source: 'seed', samples: 0 };
-    }
-    return { name, seconds: options.defaultSeconds, source: 'default', samples: 0 };
-  });
+/** Median of a non-empty list. */
+export function median(values: readonly number[]): number {
+  if (values.length === 0) {
+    throw new Error('Cannot take the median of no values');
+  }
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 1
+    ? (sorted[middle] as number)
+    : ((sorted[middle - 1] as number) + (sorted[middle] as number)) / 2;
 }

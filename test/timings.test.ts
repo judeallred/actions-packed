@@ -1,24 +1,28 @@
 import { describe, expect, it } from 'vitest';
 import {
-  collectSamples,
+  median,
+  overheadSamples,
   parseSeed,
   parseTimingRecord,
-  percentile,
-  resolveEstimates,
+  type RunRecord,
+  runSamples,
   type TimingRecord,
 } from '../src/timings.js';
 
-const record = (units: TimingRecord['units']): TimingRecord => ({
+const record = (units: TimingRecord['units'], runner?: string): TimingRecord => ({
   version: 1,
   pool: 'default',
   group: '1',
   units,
+  ...(runner ? { runner } : {}),
 });
 
 describe('parseTimingRecord', () => {
-  it('round-trips a valid record', () => {
-    const value = record([{ name: 'a', seconds: 12.5, outcome: 'success' }]);
-    expect(parseTimingRecord(JSON.stringify(value))).toEqual(value);
+  it('round-trips a valid record, with or without a runner', () => {
+    const plain = record([{ name: 'a', seconds: 12.5, outcome: 'success' }]);
+    expect(parseTimingRecord(JSON.stringify(plain))).toEqual(plain);
+    const withRunner = record([{ name: 'a', seconds: 1, outcome: 'success' }], 'runner-7');
+    expect(parseTimingRecord(JSON.stringify(withRunner))).toEqual(withRunner);
   });
 
   it.each([
@@ -43,36 +47,76 @@ describe('parseTimingRecord', () => {
         units: [{ name: 'a', seconds: 1, outcome: 'maybe' }],
       }),
     ],
+    ['bad runner', JSON.stringify({ version: 1, pool: 'p', group: 'g', units: [], runner: 7 })],
   ])('rejects %s', (_label, text) => {
     expect(() => parseTimingRecord(text)).toThrow();
   });
 });
 
-describe('collectSamples', () => {
-  it('keeps successful runs and skips failures, which may have stopped early', () => {
-    const samples = collectSamples([
-      record([
-        { name: 'a', seconds: 10, outcome: 'success' },
-        { name: 'b', seconds: 3, outcome: 'failure' },
+describe('runSamples', () => {
+  it('groups successful times by run, oldest first, and skips failures', () => {
+    const records: RunRecord[] = [
+      { runId: 20, record: record([{ name: 'a', seconds: 14, outcome: 'success' }]) },
+      {
+        runId: 10,
+        record: record([
+          { name: 'a', seconds: 10, outcome: 'success' },
+          { name: 'b', seconds: 3, outcome: 'failure' },
+        ]),
+      },
+      { runId: 10, record: record([{ name: 'c', seconds: 5, outcome: 'success' }]) },
+    ];
+    expect(runSamples(records)).toEqual([
+      new Map([
+        ['a', 10],
+        ['c', 5],
       ]),
-      record([{ name: 'a', seconds: 14, outcome: 'success' }]),
+      new Map([['a', 14]]),
     ]);
-    expect(samples.get('a')).toEqual([10, 14]);
-    expect(samples.has('b')).toBe(false);
   });
 });
 
-describe('percentile', () => {
-  it('uses nearest rank', () => {
-    expect(percentile([10, 20, 30, 40], 50)).toBe(20);
-    expect(percentile([10, 20, 30, 40], 75)).toBe(30);
-    expect(percentile([10, 20, 30, 40], 100)).toBe(40);
-    expect(percentile([7], 0)).toBe(7);
+describe('overheadSamples', () => {
+  it('subtracts unit time from the matching job, matched by runner', () => {
+    const records: RunRecord[] = [
+      {
+        runId: 1,
+        record: record(
+          [
+            { name: 'a', seconds: 50, outcome: 'success' },
+            { name: 'b', seconds: 30, outcome: 'success' },
+          ],
+          'r1',
+        ),
+      },
+      { runId: 1, record: record([{ name: 'c', seconds: 40, outcome: 'success' }], 'r2') },
+      { runId: 2, record: record([{ name: 'd', seconds: 40, outcome: 'success' }]) },
+    ];
+    const jobs = new Map([
+      [
+        1,
+        [
+          { runner: 'r1', seconds: 105 },
+          { runner: 'r2', seconds: 61 },
+        ],
+      ],
+    ]);
+    expect(overheadSamples(records, jobs)).toEqual([25, 21]);
   });
 
-  it('rejects empty input and out-of-range percentiles', () => {
-    expect(() => percentile([], 50)).toThrow();
-    expect(() => percentile([1], 101)).toThrow();
+  it('ignores a job shorter than its recorded work, which cannot be right', () => {
+    const records: RunRecord[] = [
+      { runId: 1, record: record([{ name: 'a', seconds: 50, outcome: 'success' }], 'r1') },
+    ];
+    expect(overheadSamples(records, new Map([[1, [{ runner: 'r1', seconds: 40 }]]]))).toEqual([]);
+  });
+});
+
+describe('median', () => {
+  it('handles odd and even lengths', () => {
+    expect(median([3, 1, 2])).toBe(2);
+    expect(median([4, 1, 3, 2])).toBe(2.5);
+    expect(() => median([])).toThrow();
   });
 });
 
@@ -89,21 +133,5 @@ describe('parseSeed', () => {
   it('rejects anything else', () => {
     expect(() => parseSeed('[1]')).toThrow();
     expect(() => parseSeed('{"a": "slow"}')).toThrow();
-  });
-});
-
-describe('resolveEstimates', () => {
-  it('prefers history, then the seed, then the default', () => {
-    const estimates = resolveEstimates(
-      ['a', 'b', 'c'],
-      new Map([['a', [10, 20, 30, 40]]]),
-      new Map([['b', 55]]),
-      { percentile: 75, defaultSeconds: 90 },
-    );
-    expect(estimates).toEqual([
-      { name: 'a', seconds: 30, source: 'history', samples: 4 },
-      { name: 'b', seconds: 55, source: 'seed', samples: 0 },
-      { name: 'c', seconds: 90, source: 'default', samples: 0 },
-    ]);
   });
 });

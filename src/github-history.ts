@@ -33,6 +33,25 @@ export function githubHistoryClient(token: string, repository: Repository): Hist
       return response.data.workflow_runs.map((run) => run.id);
     },
 
+    async listJobs(runId) {
+      const jobs = await octokit.paginate(octokit.rest.actions.listJobsForWorkflowRun, {
+        ...repository,
+        run_id: runId,
+        filter: 'latest',
+        per_page: 100,
+      });
+      return jobs.flatMap((job) =>
+        job.runner_name && job.started_at && job.completed_at
+          ? [
+              {
+                runner: job.runner_name,
+                seconds: (Date.parse(job.completed_at) - Date.parse(job.started_at)) / 1000,
+              },
+            ]
+          : [],
+      );
+    },
+
     async listArtifacts(runId) {
       const response = await artifacts.listArtifacts({ findBy: findBy(runId) });
       return response.artifacts.map(({ id, name }) => ({ id, name }));

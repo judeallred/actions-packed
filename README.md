@@ -33,8 +33,34 @@ Carpool is two actions that share a timing history:
    and uploads the timings as a small artifact. The next plan reads them.
 
 Because timings come from real runs, the plan adapts as suites are added, removed, or get faster or
-slower. A unit with no history yet is planned from an optional seed file or a default estimate, and
-gets real timings after its first run.
+slower.
+
+### Planning for noise
+
+CI run times are noisy: the same suite can take 46 s in one run and 120 s in the next, and a busy
+runner fleet slows every job at once. A plan built from single estimates packs groups right up to a
+billing boundary, and noise then tips them over it. So the planner fits a small noise model from
+history and minimizes the **expected** number of billed minutes:
+
+- Each unit gets a **typical time** and a **spread**. Units that vary more get wider spreads, and a
+  unit with few samples leans on a default spread, so one lucky run cannot convince the planner it
+  never varies.
+- Each run gets a **run-wide speed factor**, so a slowdown shared by every unit is not mistaken for
+  each unit being noisy. By default it is reported but not planned for; `plan-for-slow-runs: true`
+  plans for it too.
+- **Setup time** per job is learned from the jobs API: job duration minus the time spent in units.
+  `overhead-seconds` is only the fallback until three jobs have been measured.
+
+The search starts from best-fit layouts at many capacities and improves each with moves and swaps
+between groups, so it does no worse than one unit per job and, in replays of real CI runs, comes
+within about 7% of a planner that knows each run's timings in advance.
+
+### Cold start
+
+With no history, every unit gets `default-seconds` and a wide spread, and the automatic cap is one
+default unit plus setup, so the first run carpools little or nothing. That is deliberately safe.
+The plan reads the run's own branch as well as the default branch, so the next run on a pull
+request already plans from real timings. A `seed-file` gives the first run a better start.
 
 ## Usage
 
@@ -93,18 +119,19 @@ Pin to a full commit SHA rather than a tag for supply-chain safety, and let Depe
 | `pool`                | `default`                    | Separates this carpool's timings from others in the workflow. Must match `run`.                     |
 | `history`             | `true`                       | Read timings from earlier runs.                                                                     |
 | `history-workflow`    | the current workflow         | Workflow file to read history from.                                                                 |
-| `history-branches`    | the default branch           | Branches to read history from.                                                                      |
+| `history-branches`    | default and current branch   | Branches to read history from.                                                                      |
 | `history-runs`        | `5`                          | How many recent runs to read.                                                                       |
 | `token`               | `github.token`               | Needs `actions: read`.                                                                              |
 | `granularity-seconds` | `60`                         | Billing increment.                                                                                  |
-| `overhead-seconds`    | `20`                         | Fixed setup time per job.                                                                           |
-| `headroom-seconds`    | `10`                         | Margin kept below each billing boundary.                                                            |
-| `max-group-seconds`   | `0` (the longest unit alone) | Cap on a group's duration, setup included.                                                          |
+| `overhead-seconds`    | `20`                         | Setup time per job, used until three jobs have been measured.                                       |
+| `headroom-seconds`    | `0`                          | Extra seconds added to every group. The noise model makes this rarely needed.                       |
+| `max-group-seconds`   | `0` (the slowest unit alone) | Cap on a group's typical duration, setup included.                                                  |
 | `max-groups`          | `0` (no limit)               | Cap on the number of groups.                                                                        |
-| `percentile`          | `75`                         | Which percentile of recorded times to plan with.                                                    |
+| `plan-for-slow-runs`  | `false`                      | Also plan for whole runs running slow.                                                              |
 | `default-seconds`     | `90`                         | Estimate for a unit with no history or seed.                                                        |
 
-Outputs: `matrix`, `group-count`, `billed-increments`, `baseline-billed-increments`, `units`, and
+Outputs: `matrix`, `group-count`, `billed-increments` (typical run),
+`expected-billed-increments`, `baseline-billed-increments`, `overhead-seconds`, `units`, and
 `units-without-history`. Each matrix entry has `group`, `name`, `units`, and `estimate`.
 
 ### `run`
@@ -129,15 +156,29 @@ fails at the end with an error annotation naming every unit that failed.
 
 ## Tuning
 
-- **`overhead-seconds`** is the biggest lever on accuracy. Measure it as a job's total time minus
-  its units' time.
+- **Setup time** matters as much as packing, and is learned automatically. Set `overhead-seconds`
+  close to reality anyway, because it is used until three jobs have been measured.
 - **`granularity-seconds`** is `60` for GitHub-hosted runners and most third-party runners. Check
   your provider.
-- **`max-group-seconds`** defaults to the longest single unit plus setup, so carpooling never
-  lengthens your slowest job. Raise it to save more at the cost of wall time; lower it for faster
-  feedback.
-- **`headroom-seconds`** keeps groups away from minute boundaries so normal variance does not tip
-  one into an extra billed minute.
+- **`max-group-seconds`** defaults to the slowest unit's typical time plus setup, so carpooling
+  does not lengthen your slowest job in a typical run. In an unusually slow run, a packed group can
+  run longer than the slowest unit alone. Raise the cap to save more at the cost of wall time;
+  lower it for faster feedback.
+
+## Organizations that allow only listed actions
+
+If your organization restricts third-party actions, a workflow that references Carpool fails with
+`startup_failure`. Ask an owner to allow `judeallred/carpool-action@*`, or vendor the actions: copy
+`plan/`, `run/`, and `LICENSE` into your repository (for example under `.github/actions/carpool/`)
+and reference them by path. Make sure your `.gitignore` does not exclude their `dist/` directories.
+
+## Benchmark
+
+`pnpm run bench` replays planners against recorded runs: each run is planned from the runs before
+it and billed against what actually happened. With no arguments it uses deterministic synthetic
+runs; pass a JSON file of your own runs to replay those. `test/bench.test.ts` runs the same replay
+as a regression gate, so a planner change must not do worse than the previous planner or drift far
+from the oracle.
 
 ## Security
 

@@ -59,7 +59,14 @@ async function main(): Promise<void> {
   }
 
   if (booleanInput('upload-timings', true)) {
-    const record: TimingRecord = { version: 1, pool, group, units: result.timings };
+    const runner = process.env.RUNNER_NAME;
+    const record: TimingRecord = {
+      version: 1,
+      pool,
+      group,
+      units: result.timings,
+      ...(runner ? { runner } : {}),
+    };
     const directory = await mkdtemp(join(tmpdir(), 'carpool-'));
     const file = join(directory, 'timings.json');
     await writeFile(file, `${JSON.stringify(record, null, 2)}\n`);
