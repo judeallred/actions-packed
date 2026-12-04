@@ -23,5 +23,6 @@ jobs:
             exit 0
           fi
           major="v${BASH_REMATCH[1]}"
-          git tag -f "$major" "$TAG"
+          # Point at the commit, not the release tag object, so the major tag is not a tag of a tag.
+          git tag -f "$major" "$TAG^{commit}"
           git push -f origin "refs/tags/$major"
