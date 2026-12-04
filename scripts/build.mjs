@@ -2,7 +2,7 @@
 import { build } from 'esbuild';
 
 const entries = [
-  { entry: 'src/plan-main.ts', out: 'plan/dist/index.mjs' },
+  { entry: 'src/plan-main.ts', out: 'dist/index.mjs' },
   { entry: 'src/run-main.ts', out: 'run/dist/index.mjs' },
 ];
 

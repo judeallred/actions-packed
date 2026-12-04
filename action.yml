@@ -1,5 +1,5 @@
-name: Carpool plan
-description: Pack units of CI work into groups that minimize billed runner minutes, and output a job matrix.
+name: Carpool
+description: Packs short CI jobs together so each ends closer to the minute mark, cutting billed minutes without slowing your run.
 author: Jude Allred
 branding:
   icon: users

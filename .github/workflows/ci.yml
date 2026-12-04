@@ -19,6 +19,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -32,7 +34,24 @@ jobs:
       # The runner executes the committed bundles, so they must match the source.
       - name: Check the committed bundles are current
         run: |
-          if ! git diff --exit-code -- plan/dist run/dist; then
-            echo "::error::plan/dist or run/dist is stale. Run 'pnpm run build' and commit the result."
+          if ! git diff --exit-code -- dist run/dist; then
+            echo "::error::dist or run/dist is stale. Run 'pnpm run build' and commit the result."
             exit 1
           fi
+
+  actionlint:
+    name: Lint workflows and action metadata
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Download actionlint
+        id: actionlint
+        shell: bash
+        # The script and the version are both pinned, so nothing here follows a moving branch.
+        run: bash <(curl -sSfL https://raw.githubusercontent.com/rhysd/actionlint/914e7df21a07ef503a81201c76d2b11c789d3fca/scripts/download-actionlint.bash) 1.7.12
+      - name: Run actionlint
+        shell: bash
+        run: ${{ steps.actionlint.outputs.executable }} -color
