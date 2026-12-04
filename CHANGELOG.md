@@ -4,30 +4,36 @@ All notable changes are recorded here. The project follows [Semantic Versioning]
 
 ## Unreleased
 
-### Changed
+## 1.0.0 - 2026-12-04
 
-- The planner minimizes expected billed increments under a fitted noise model (a typical time and
-  spread per unit, plus a run-wide speed factor) instead of planning from a 75th-percentile point
-  estimate with fixed headroom. In replays of real CI runs it bills less and comes within about 7%
-  of a planner that knows each run's timings in advance.
-- Setup time per job is learned from the jobs API once three jobs have been measured;
-  `overhead-seconds` is the fallback.
-- History is read from the run's own branch as well as the default branch by default.
-- Artifacts are downloaded concurrently across runs.
-- `headroom-seconds` defaults to `0`.
+First public release.
 
-### Added
+### Plan action (`judeallred/carpool-action`)
 
-- `plan-for-slow-runs` input, and `expected-billed-increments` and `overhead-seconds` outputs.
-- `pnpm run bench`: replays planners against recorded or synthetic runs, with a regression test.
+- Resolves units from a list or from `package.json` scripts with a prefix, with `*` exclusions, and
+  rejects any unit name that could change the meaning of a shell command.
+- Reads timing history from the run action's artifacts in recent runs of the same workflow, on the
+  default branch and the run's own branch, using only `actions: read`. Every history failure is a
+  warning, never a failed build.
+- Fits a noise model from history (a typical time and spread per unit, shrunk toward a prior when
+  samples are few, plus a run-wide speed factor) and packs units into groups that minimize the
+  expected number of billed increments. The result is never expected to bill more than one unit
+  per job.
+- Learns setup time per job from the jobs API once three jobs have been measured; `overhead-seconds`
+  is the fallback.
+- Caps each group at the slowest unit's typical time plus setup by default, so a typical run is no
+  slower.
+- Outputs a `strategy.matrix`, typical and expected billing, the setup time used, and a job summary.
 
-### Removed
+### Run action (`judeallred/carpool-action/run`)
 
-- The `percentile` input.
+- Runs a group's units one after another, keeps going after a failure, and fails at the end with an
+  annotation naming every failed unit.
+- Uploads a small timing artifact, including the runner name, for future plans.
+- Warns when a group bills more increments than planned.
 
-### Added
+### Project
 
-- `plan` action: resolves units from a list or `package.json` scripts, reads timing history from
-  earlier runs, and packs units into groups that minimize billed increments under a duration cap.
-- `run` action: runs a group's units one after another, keeps going after a failure, records
-  timings as an artifact, and warns when a group bills more than planned.
+- `pnpm run bench` replays planners against recorded or synthetic runs, with a regression test.
+- CI covers lint, type-check, tests, bundle freshness, actionlint, CodeQL, dependency review, and
+  OpenSSF Scorecard. A self-test workflow runs both actions end to end.
