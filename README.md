@@ -1,11 +1,19 @@
 # Carpool
 
-**Carpool your CI jobs.** Carpool packs short units of CI work, such as test suites, workspaces, or
-shards, onto shared runners so you pay for fewer billed minutes, without making your slowest job
-any slower.
-
 [![CI](https://github.com/judeallred/carpool-action/actions/workflows/ci.yml/badge.svg)](https://github.com/judeallred/carpool-action/actions/workflows/ci.yml)
 [![Self-test](https://github.com/judeallred/carpool-action/actions/workflows/self-test.yml/badge.svg)](https://github.com/judeallred/carpool-action/actions/workflows/self-test.yml)
+[![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/judeallred/carpool-action/badge)](https://securityscorecards.dev/viewer/?uri=github.com/judeallred/carpool-action)
+
+We have more CI than ever. That's amazing!
+
+Actions bill by the minute, so your 61-second jobs cost you 97% more than they need to. Got a bunch
+of 90-second jobs? Each one costs 33% more than it needs to.
+
+Carpool fixes this automatically. It collects statistics on your runs and packs your CI work
+together so that each job ends closer to the minute mark, and your run as a whole finishes no slower
+than it would have.
+
+Free money. Drop-in victory. Let's carpool.
 
 ## Why
 
@@ -27,9 +35,9 @@ group may run so the pull request does not wait longer.
 
 Carpool is two actions that share a timing history:
 
-1. **`carpool-action/plan`** resolves the list of units, reads how long each took in recent runs,
+1. **`judeallred/carpool-action`** (the plan action) resolves the list of units, reads how long each took in recent runs,
    packs them into groups, and outputs a matrix.
-2. **`carpool-action/run`** runs one group's units one after another, records each unit's time,
+2. **`judeallred/carpool-action/run`** runs one group's units one after another, records each unit's time,
    and uploads the timings as a small artifact. The next plan reads them.
 
 Because timings come from real runs, the plan adapts as suites are added, removed, or get faster or
@@ -76,7 +84,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - id: plan
-        uses: judeallred/carpool-action/plan@v1
+        uses: judeallred/carpool-action@v1
         with:
           package-json: package.json
           script-prefix: "test:integration:" # each such script is a unit
@@ -103,7 +111,8 @@ jobs:
 If a branch protection rule requires specific job names, require an aggregating job that `needs`
 the matrix instead, because group names change as the plan adapts.
 
-Pin to a full commit SHA rather than a tag for supply-chain safety, and let Dependabot update it.
+`@v1` follows the latest 1.x release. Pin a full commit SHA instead if you want to review every
+update, and let Dependabot propose them.
 
 ## Inputs
 
@@ -169,7 +178,7 @@ fails at the end with an error annotation naming every unit that failed.
 
 If your organization restricts third-party actions, a workflow that references Carpool fails with
 `startup_failure`. Ask an owner to allow `judeallred/carpool-action@*`, or vendor the actions: copy
-`plan/`, `run/`, and `LICENSE` into your repository (for example under `.github/actions/carpool/`)
+`action.yml`, `dist/`, `run/`, and `LICENSE` into your repository (for example under `.github/actions/carpool/`)
 and reference them by path. Make sure your `.gitignore` does not exclude their `dist/` directories.
 
 ## Benchmark
