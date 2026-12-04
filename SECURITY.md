@@ -1,5 +1,10 @@
 # Security policy
 
+## Supported versions
+
+Security fixes go to the latest release of the current major version, and the major tag (`v1`)
+moves to it. Pin a full commit SHA if you want to review every update before it reaches your CI.
+
 ## Reporting a vulnerability
 
 Report vulnerabilities privately through
@@ -17,5 +22,5 @@ Please do not open a public issue for a security problem.
 - **Untrusted history.** Timing records from earlier runs are parsed strictly. A malformed record is
   skipped with a warning; it cannot inject units, because the unit list comes from your inputs, not
   from history.
-- **Bundles.** `plan/dist` and `run/dist` are built from source by `pnpm run build`, and CI fails if
+- **Bundles.** `dist` and `run/dist` are built from source by `pnpm run build`, and CI fails if
   the committed bundles differ from a fresh build.
