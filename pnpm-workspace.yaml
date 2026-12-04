@@ -1,2 +1,7 @@
 allowBuilds:
   esbuild: true
+
+# archiver-utils (via @actions/artifact) pins glob 10, which has medium advisories. Carpool never
+# globs through it, but a patched glob keeps the shipped bundles clean. glob 14 keeps glob.sync.
+overrides:
+  archiver-utils>glob: ^14.0.7
