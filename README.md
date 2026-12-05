@@ -15,6 +15,105 @@ than it would have.
 
 Free money. Drop-in victory. Let's carpool.
 
+## Quick start
+
+You need a matrix of short jobs that each run one piece of work, such as a test suite, a package,
+or a shard. Carpool calls each piece a **unit**.
+
+### 1. Name your units
+
+The easiest way is `package.json` scripts that share a prefix: `test:integration:offer`,
+`test:integration:vault`, and so on each become a unit (`offer`, `vault`). New scripts are picked
+up automatically. Anything else works too; see [Units that are not npm scripts](#units-that-are-not-npm-scripts).
+
+### 2. Add a plan job and turn your matrix job into a carpool job
+
+Copy this into your workflow and change the three marked lines:
+
+```yaml
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read # Carpool reads timings from earlier runs
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: plan
+        uses: judeallred/carpool-action@v1
+        with:
+          package-json: package.json # 1. where your scripts live
+          script-prefix: "test:integration:" # 2. the prefix your unit scripts share
+
+  test:
+    needs: plan
+    name: test ${{ matrix.group }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v7
+      # ...set up and install dependencies, as your job does today...
+      - uses: judeallred/carpool-action/run@v1
+        with:
+          group: ${{ matrix.group }}
+          units: ${{ matrix.units }}
+          planned-seconds: ${{ matrix.estimate }}
+          command: npm run test:integration:{unit} # 3. how to run one unit
+```
+
+### 3. Push, and run it twice
+
+The first run has no history, so every unit runs alone, exactly as fast as before. From the next run
+on, Carpool packs units using their real timings, and the plan job's summary leads with the billed
+minutes it saved. Add `price-per-minute: "0.008"` (your runner's price) to the plan step to see
+money as well.
+
+That is the whole setup. Setup time per job, each unit's speed, and how much runs vary are all
+learned from history.
+
+### Units that are not npm scripts
+
+List them yourself, and use any command:
+
+```yaml
+- id: plan
+  uses: judeallred/carpool-action@v1
+  with:
+    units: |
+      api
+      worker
+      web
+# ...and in the run step:
+#   command: make test-{unit}
+```
+
+### If branch protection requires job names
+
+Group names change as the plan adapts, so require one job that checks the whole matrix instead.
+Add it under `jobs:`, next to `plan` and `test`, and require `tests-passed`:
+
+```yaml
+jobs:
+  # plan: ...
+  # test: ...
+  tests-passed:
+    needs: test
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "${{ needs.test.result }}" = success
+```
+
+### Pinning
+
+`@v1` follows the latest 1.x release. Pin a full commit SHA instead if you want to review every
+update, and let Dependabot propose them. If your organization allows only listed actions, see
+[Organizations that allow only listed actions](#organizations-that-allow-only-listed-actions).
+
 ## Why
 
 Most CI providers bill each job rounded **up** to a whole minute, and every job pays a fixed setup
@@ -69,50 +168,6 @@ With no history, every unit gets `default-seconds` and a wide spread, and the au
 default unit plus setup, so the first run carpools little or nothing. That is deliberately safe.
 The plan reads the run's own branch as well as the default branch, so the next run on a pull
 request already plans from real timings. A `seed-file` gives the first run a better start.
-
-## Usage
-
-```yaml
-jobs:
-  plan:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      actions: read # to read timings from earlier runs
-    outputs:
-      matrix: ${{ steps.plan.outputs.matrix }}
-    steps:
-      - uses: actions/checkout@v7
-      - id: plan
-        uses: judeallred/carpool-action@v1
-        with:
-          package-json: package.json
-          script-prefix: "test:integration:" # each such script is a unit
-          exclude: "snapshot-*"
-
-  test:
-    needs: plan
-    name: test (${{ matrix.name }})
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
-    steps:
-      - uses: actions/checkout@v7
-      # ...install dependencies...
-      - uses: judeallred/carpool-action/run@v1
-        with:
-          group: ${{ matrix.group }}
-          units: ${{ matrix.units }}
-          planned-seconds: ${{ matrix.estimate }}
-          command: pnpm run test:integration:{unit}
-```
-
-If a branch protection rule requires specific job names, require an aggregating job that `needs`
-the matrix instead, because group names change as the plan adapts.
-
-`@v1` follows the latest 1.x release. Pin a full commit SHA instead if you want to review every
-update, and let Dependabot propose them.
 
 ## See what it saves you
 
