@@ -103865,6 +103865,7 @@ function measureSavings(records, jobs, overheadSeconds, granularitySeconds, runs
 var plural = (count, word) => `${count.toLocaleString("en-US")} ${word}${count === 1 ? "" : "s"}`;
 function savingsHeadline(report, expected, granularitySeconds, pricePerIncrement) {
   const unit = granularitySeconds === 60 ? "billed minute" : "billed increment";
+  const plainUnit = granularitySeconds === 60 ? "minute" : "increment";
   const money = (increments) => pricePerIncrement > 0 ? `, about $${(increments * pricePerIncrement).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : "";
   if (!report || report.withoutCarpool === 0) {
     return `## \u{1F697} Carpool expects to save ${plural(Math.round(expected.saved), unit)} per run (${Math.round(expected.share * 100)}%)
@@ -103875,7 +103876,7 @@ Measured savings appear here once runs have recorded their timings.
   const lines = [
     `## \u{1F697} Carpool saved ${plural(report.saved, unit)} over the last ${plural(report.runs.length, "run")} (${Math.round(report.savedShare * 100)}%)`,
     "",
-    `Those runs billed ${plural(report.actual, unit)}. One job per unit would have billed ${plural(report.withoutCarpool, unit)}.`
+    `Those runs billed ${plural(report.actual, plainUnit)}; one job per unit would have billed ${report.withoutCarpool.toLocaleString("en-US")}.`
   ];
   if (report.projectedMonthly !== void 0 && report.runsLast30Days !== void 0) {
     const monthly = Math.round(report.projectedMonthly);

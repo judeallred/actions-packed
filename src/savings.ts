@@ -99,6 +99,7 @@ export function savingsHeadline(
   pricePerIncrement: number,
 ): string {
   const unit = granularitySeconds === 60 ? 'billed minute' : 'billed increment';
+  const plainUnit = granularitySeconds === 60 ? 'minute' : 'increment';
   const money = (increments: number) =>
     pricePerIncrement > 0
       ? `, about $${(increments * pricePerIncrement).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
@@ -109,7 +110,7 @@ export function savingsHeadline(
   const lines = [
     `## 🚗 Carpool saved ${plural(report.saved, unit)} over the last ${plural(report.runs.length, 'run')} (${Math.round(report.savedShare * 100)}%)`,
     '',
-    `Those runs billed ${plural(report.actual, unit)}. One job per unit would have billed ${plural(report.withoutCarpool, unit)}.`,
+    `Those runs billed ${plural(report.actual, plainUnit)}; one job per unit would have billed ${report.withoutCarpool.toLocaleString('en-US')}.`,
   ];
   if (report.projectedMonthly !== undefined && report.runsLast30Days !== undefined) {
     const monthly = Math.round(report.projectedMonthly);

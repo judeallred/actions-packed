@@ -121,7 +121,7 @@ example:
 
 > ## 🚗 Carpool saved 106 billed minutes over the last 5 runs (31%)
 >
-> Those runs billed 235 billed minutes. One job per unit would have billed 341 billed minutes.
+> Those runs billed 235 minutes; one job per unit would have billed 341.
 >
 > At this workflow's pace (612 runs in the last 30 days), that is about **12,973 billed minutes a
 > month**, about $103.78.
