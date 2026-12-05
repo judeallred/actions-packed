@@ -1,4 +1,4 @@
-name: Actions Carpool run
+name: Matrix Carpool run
 description: Run one carpool group's units one after another, record their timings, and report every failure.
 author: Jude Allred
 branding:

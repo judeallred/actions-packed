@@ -4,6 +4,13 @@ All notable changes are recorded here. The project follows [Semantic Versioning]
 
 ## Unreleased
 
+## 1.1.0 - 2026-12-05
+
+### Changed
+
+- The action is named Matrix Carpool on GitHub Marketplace. Workflows are unaffected: keep using
+  `judeallred/carpool-action@v1` and `judeallred/carpool-action/run@v1`.
+
 ### Added
 
 - The plan summary leads with measured savings: billed minutes saved over recent runs against one
