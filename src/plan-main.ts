@@ -6,7 +6,14 @@ import { loadHistory } from './history.js';
 import { booleanInput, describeError, numberInput } from './inputs.js';
 import type { RunSample } from './model.js';
 import { buildPlan, planSummary } from './plan.js';
-import { overheadSamples, parseSeed, runSamples } from './timings.js';
+import { measureSavings, type SavingsReport, savingsHeadline } from './savings.js';
+import {
+  type JobDuration,
+  overheadSamples,
+  parseSeed,
+  type RunRecord,
+  runSamples,
+} from './timings.js';
 import { parseList, resolveUnits } from './units.js';
 
 async function main(): Promise<void> {
@@ -23,6 +30,9 @@ async function main(): Promise<void> {
   const pool = core.getInput('pool') || 'default';
   let runs: RunSample[] = [];
   let overheads: number[] = [];
+  let records: RunRecord[] = [];
+  let jobs = new Map<number, JobDuration[]>();
+  let runsLast30Days: number | undefined;
   if (booleanInput('history', true)) {
     const token = core.getInput('token');
     const branches = parseList(core.getInput('history-branches'));
@@ -37,9 +47,11 @@ async function main(): Promise<void> {
       }
     }
     try {
-      const history = await loadHistory(githubHistoryClient(token, context.repo), {
-        workflow:
-          core.getInput('history-workflow') || currentWorkflowFile(process.env.GITHUB_WORKFLOW_REF),
+      const client = githubHistoryClient(token, context.repo);
+      const workflow =
+        core.getInput('history-workflow') || currentWorkflowFile(process.env.GITHUB_WORKFLOW_REF);
+      const history = await loadHistory(client, {
+        workflow,
         branches,
         runs: numberInput('history-runs', 5, 1),
         pool,
@@ -51,6 +63,13 @@ async function main(): Promise<void> {
       }
       runs = runSamples(history.records);
       overheads = overheadSamples(history.records, history.jobs);
+      records = history.records;
+      jobs = history.jobs;
+      try {
+        runsLast30Days = await client.countRecentRuns(workflow, 30);
+      } catch (error) {
+        core.info(`Could not count recent runs, so no monthly projection: ${describeError(error)}`);
+      }
       core.info(
         `Read ${history.records.length} timing records from ${history.runsRead} runs on ${branches.join(', ')}, and ${overheads.length} job setup times.`,
       );
@@ -87,7 +106,36 @@ async function main(): Promise<void> {
       .join(' '),
   );
 
-  const summary = planSummary(plan, granularitySeconds);
+  const savings: SavingsReport | undefined = measureSavings(
+    records,
+    jobs,
+    plan.overheadSeconds,
+    granularitySeconds,
+    runsLast30Days,
+  );
+  if (savings) {
+    core.setOutput('saved-increments', savings.saved);
+    core.setOutput('saved-increments-per-run', savings.savedPerRun.toFixed(1));
+    core.setOutput('saved-share', savings.savedShare.toFixed(3));
+    core.setOutput('runs-measured', savings.runs.length);
+    if (savings.projectedMonthly !== undefined) {
+      core.setOutput('projected-monthly-saved-increments', Math.round(savings.projectedMonthly));
+    }
+  }
+  const expectedSaved = plan.result.baselineExpectedIncrements - plan.result.expectedIncrements;
+  const headline = savingsHeadline(
+    savings,
+    {
+      saved: expectedSaved,
+      share:
+        plan.result.baselineExpectedIncrements > 0
+          ? expectedSaved / plan.result.baselineExpectedIncrements
+          : 0,
+    },
+    granularitySeconds,
+    numberInput('price-per-minute', 0) * (granularitySeconds / 60),
+  );
+  const summary = `${headline}\n${planSummary(plan, granularitySeconds)}`;
   core.info(summary);
   await core.summary.addRaw(summary).write();
 }

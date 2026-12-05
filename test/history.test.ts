@@ -13,7 +13,8 @@ const record = (pool: string, name: string, seconds: number, runner?: string): s
 
 function fakeClient(overrides: Partial<HistoryClient> = {}): HistoryClient {
   return {
-    listRunIds: async (_workflow, branch) => (branch === 'main' ? [30, 20, 10] : [25]),
+    listRuns: async (_workflow, branch) =>
+      (branch === 'main' ? [30, 20, 10] : [25]).map((id) => ({ id, createdAt: id * 1000 })),
     listArtifacts: async (runId) => [
       { id: runId * 10, name: 'carpool-timings-default-1-1' },
       { id: runId * 10 + 1, name: 'carpool-timings-other-1-1' },
@@ -24,6 +25,7 @@ function fakeClient(overrides: Partial<HistoryClient> = {}): HistoryClient {
         ? [record('default', 'a', artifactId, `runner-${runId}`)]
         : [record('other', 'b', 1)],
     listJobs: async (runId) => [{ runner: `runner-${runId}`, seconds: runId * 10 + 25 }],
+    countRecentRuns: async () => 120,
     ...overrides,
   };
 }
@@ -80,7 +82,7 @@ describe('loadHistory', () => {
   it('turns every failure into a warning instead of throwing', async () => {
     const result = await loadHistory(
       fakeClient({
-        listRunIds: async () => {
+        listRuns: async () => {
           throw new Error('403 Resource not accessible by integration');
         },
       }),

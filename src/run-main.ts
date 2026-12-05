@@ -84,7 +84,14 @@ async function main(): Promise<void> {
 
   core.setOutput('failed', result.failed.join(' '));
   core.setOutput('total-seconds', result.totalSeconds);
-  await core.summary.addRaw(runSummary(result, group)).write();
+  await core.summary
+    .addRaw(
+      runSummary(result, group, {
+        overheadSeconds: numberInput('overhead-seconds', 20),
+        granularitySeconds: numberInput('granularity-seconds', 60, 1),
+      }),
+    )
+    .write();
 
   if (result.failed.length > 0) {
     core.setFailed(

@@ -37,6 +37,7 @@ jobs:
           seed-file: test/fixtures/seed.json
           overhead-seconds: "5"
           max-group-seconds: "50"
+          price-per-minute: "0.008"
 
   run:
     needs: plan

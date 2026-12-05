@@ -114,6 +114,24 @@ the matrix instead, because group names change as the plan adapts.
 `@v1` follows the latest 1.x release. Pin a full commit SHA instead if you want to review every
 update, and let Dependabot propose them.
 
+## See what it saves you
+
+Every plan's job summary leads with the savings Carpool has actually measured in recent runs. For
+example:
+
+> ## 🚗 Carpool saved 106 billed minutes over the last 5 runs (31%)
+>
+> Those runs billed 235 billed minutes. One job per unit would have billed 341 billed minutes.
+>
+> At this workflow's pace (612 runs in the last 30 days), that is about **12,973 billed minutes a
+> month**, about $103.78.
+
+The comparison uses the same unit times and setup per job, so it measures packing, not a lucky
+fast run. Carpooled jobs are billed from their real durations in the jobs API. Set
+`price-per-minute` to see money as well as minutes. Each run job's summary also says what its own
+group saved, and the plan outputs the figures (`saved-increments`, `saved-share`,
+`projected-monthly-saved-increments`, and more) for a pull request comment or a badge.
+
 ## Inputs
 
 ### `plan`
@@ -137,6 +155,7 @@ update, and let Dependabot propose them.
 | `max-group-seconds`   | `0` (the slowest unit alone) | Cap on a group's typical duration, setup included.                                                  |
 | `max-groups`          | `0` (no limit)               | Cap on the number of groups.                                                                        |
 | `plan-for-slow-runs`  | `false`                      | Also plan for whole runs running slow.                                                              |
+| `price-per-minute`    | `0`                          | Price of a billed minute, to show savings in money.                                                 |
 | `default-seconds`     | `90`                         | Estimate for a unit with no history or seed.                                                        |
 
 Outputs: `matrix`, `group-count`, `billed-increments` (typical run),

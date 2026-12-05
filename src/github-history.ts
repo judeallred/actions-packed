@@ -22,7 +22,7 @@ export function githubHistoryClient(token: string, repository: Repository): Hist
   });
 
   return {
-    async listRunIds(workflow, branch, limit) {
+    async listRuns(workflow, branch, limit) {
       const response = await octokit.rest.actions.listWorkflowRuns({
         ...repository,
         workflow_id: workflow,
@@ -30,7 +30,21 @@ export function githubHistoryClient(token: string, repository: Repository): Hist
         status: 'completed',
         per_page: Math.min(100, Math.max(1, limit)),
       });
-      return response.data.workflow_runs.map((run) => run.id);
+      return response.data.workflow_runs.map((run) => ({
+        id: run.id,
+        createdAt: Date.parse(run.created_at),
+      }));
+    },
+
+    async countRecentRuns(workflow, days) {
+      const since = new Date(Date.now() - days * 86_400_000).toISOString();
+      const response = await octokit.rest.actions.listWorkflowRuns({
+        ...repository,
+        workflow_id: workflow,
+        created: `>=${since}`,
+        per_page: 1,
+      });
+      return response.data.total_count;
     },
 
     async listJobs(runId) {

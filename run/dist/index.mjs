@@ -103850,7 +103850,21 @@ function driftWarning(input) {
   }
   return `This group ran about ${Math.round(actual)} s against a plan of ${Math.round(input.plannedSeconds)} s, so it bills ${billed} increments instead of ${planned}. The next plan uses these timings and re-packs.`;
 }
-function runSummary(result, label) {
+function carpoolLine(result, billing) {
+  if (result.timings.length < 2) {
+    return void 0;
+  }
+  const g = billing.granularitySeconds;
+  const together = billedIncrements(billing.overheadSeconds + result.totalSeconds, g);
+  const alone = result.timings.reduce(
+    (sum, t) => sum + billedIncrements(billing.overheadSeconds + t.seconds, g),
+    0
+  );
+  const unit = g === 60 ? "minute" : "increment";
+  return `\u{1F697} Together these ${result.timings.length} units bill about ${together} ${unit}${together === 1 ? "" : "s"}; run alone they would bill ${alone}.`;
+}
+function runSummary(result, label, billing) {
+  const line = billing ? carpoolLine(result, billing) : void 0;
   const lines = [
     `## Carpool group ${label}`,
     "",
@@ -103861,7 +103875,8 @@ function runSummary(result, label) {
     ),
     ...result.skipped.map((name) => `| ${name} | \u2014 | skipped |`),
     "",
-    `Total: ${result.totalSeconds} s of work.`
+    `Total: ${result.totalSeconds} s of work.`,
+    ...line ? ["", line] : []
   ];
   return `${lines.join("\n")}
 `;
@@ -103934,7 +103949,12 @@ async function main() {
   }
   setOutput("failed", result.failed.join(" "));
   setOutput("total-seconds", result.totalSeconds);
-  await summary.addRaw(runSummary(result, group)).write();
+  await summary.addRaw(
+    runSummary(result, group, {
+      overheadSeconds: numberInput("overhead-seconds", 20),
+      granularitySeconds: numberInput("granularity-seconds", 60, 1)
+    })
+  ).write();
   if (result.failed.length > 0) {
     setFailed(
       `${result.failed.length} of ${units.length} units failed: ${result.failed.join(", ")}`

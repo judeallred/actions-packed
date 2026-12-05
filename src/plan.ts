@@ -80,7 +80,7 @@ export function planSummary(plan: Plan, granularitySeconds: number): string {
   const unit = granularitySeconds === 60 ? 'min' : `× ${granularitySeconds} s`;
   const saved = result.baselineExpectedIncrements - result.expectedIncrements;
   const lines = [
-    '## Carpool plan',
+    "### This run's plan",
     '',
     `${model.units.length} units in ${result.groups.length} groups. Expected billing: **${result.expectedIncrements.toFixed(1)} ${unit}** per run, against ${result.baselineExpectedIncrements.toFixed(1)} ${unit} with one unit per job (${saved >= 0 ? `${saved.toFixed(1)} saved` : `${(-saved).toFixed(1)} more`}).`,
     '',

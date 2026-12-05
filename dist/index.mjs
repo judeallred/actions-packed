@@ -3672,8 +3672,8 @@ var require_webidl = __commonJS({
       return new TypeError(`${message.header}: ${message.message}`);
     };
     webidl.errors.conversionFailed = function(context5) {
-      const plural = context5.types.length === 1 ? "" : " one of";
-      const message = `${context5.argument} could not be converted to${plural}: ${context5.types.join(", ")}.`;
+      const plural2 = context5.types.length === 1 ? "" : " one of";
+      const message = `${context5.argument} could not be converted to${plural2}: ${context5.types.join(", ")}.`;
       return webidl.errors.exception({
         header: context5.prefix,
         message
@@ -11236,9 +11236,9 @@ var require_pluralizer = __commonJS({
       this: "these"
     };
     module.exports = class Pluralizer {
-      constructor(singular, plural) {
+      constructor(singular, plural2) {
         this.singular = singular;
-        this.plural = plural;
+        this.plural = plural2;
       }
       pluralize(count) {
         const one = count === 1;
@@ -24338,20 +24338,20 @@ var require_ms = __commonJS({
     function fmtLong(ms) {
       var msAbs = Math.abs(ms);
       if (msAbs >= d) {
-        return plural(ms, msAbs, d, "day");
+        return plural2(ms, msAbs, d, "day");
       }
       if (msAbs >= h) {
-        return plural(ms, msAbs, h, "hour");
+        return plural2(ms, msAbs, h, "hour");
       }
       if (msAbs >= m) {
-        return plural(ms, msAbs, m, "minute");
+        return plural2(ms, msAbs, m, "minute");
       }
       if (msAbs >= s) {
-        return plural(ms, msAbs, s, "second");
+        return plural2(ms, msAbs, s, "second");
       }
       return ms + " ms";
     }
-    function plural(ms, msAbs, n, name) {
+    function plural2(ms, msAbs, n, name) {
       var isPlural = msAbs >= n * 1.5;
       return Math.round(ms / n) + " " + name + (isPlural ? "s" : "");
     }
@@ -102989,7 +102989,7 @@ function githubHistoryClient(token, repository) {
     repositoryName: repository.repo
   });
   return {
-    async listRunIds(workflow, branch, limit) {
+    async listRuns(workflow, branch, limit) {
       const response = await octokit.rest.actions.listWorkflowRuns({
         ...repository,
         workflow_id: workflow,
@@ -102997,7 +102997,20 @@ function githubHistoryClient(token, repository) {
         status: "completed",
         per_page: Math.min(100, Math.max(1, limit))
       });
-      return response.data.workflow_runs.map((run) => run.id);
+      return response.data.workflow_runs.map((run) => ({
+        id: run.id,
+        createdAt: Date.parse(run.created_at)
+      }));
+    },
+    async countRecentRuns(workflow, days) {
+      const since = new Date(Date.now() - days * 864e5).toISOString();
+      const response = await octokit.rest.actions.listWorkflowRuns({
+        ...repository,
+        workflow_id: workflow,
+        created: `>=${since}`,
+        per_page: 1
+      });
+      return response.data.total_count;
     },
     async listJobs(runId) {
       const jobs = await octokit.paginate(octokit.rest.actions.listJobsForWorkflowRun, {
@@ -103178,19 +103191,19 @@ async function mapWithConcurrency(items, limit, fn) {
 }
 async function loadHistory(client2, options) {
   const warnings = [];
-  const runIds = /* @__PURE__ */ new Set();
+  const runTimes = /* @__PURE__ */ new Map();
   for (const branch of options.branches) {
     try {
-      for (const id of await client2.listRunIds(options.workflow, branch, options.runs + 1)) {
-        if (id !== options.excludeRunId) {
-          runIds.add(id);
+      for (const run of await client2.listRuns(options.workflow, branch, options.runs + 1)) {
+        if (run.id !== options.excludeRunId) {
+          runTimes.set(run.id, run.createdAt);
         }
       }
     } catch (error2) {
       warnings.push(`Could not list runs of ${options.workflow} on ${branch}: ${describe(error2)}`);
     }
   }
-  const selected = [...runIds].sort((a, b) => b - a).slice(0, options.runs);
+  const selected = [...runTimes.keys()].sort((a, b) => b - a).slice(0, options.runs);
   const prefix2 = timingArtifactPoolPrefix(options.pool);
   const listed = await mapWithConcurrency(selected, options.concurrency, async (runId) => {
     try {
@@ -103231,7 +103244,13 @@ async function loadHistory(client2, options) {
       warnings.push(`Could not list jobs of run ${runId}: ${describe(error2)}`);
     }
   });
-  return { records, jobs, runsRead: selected.length, warnings };
+  return {
+    records,
+    jobs,
+    runTimes: new Map(selected.map((id) => [id, runTimes.get(id)])),
+    runsRead: selected.length,
+    warnings
+  };
 }
 function describe(error2) {
   return error2 instanceof Error ? error2.message : String(error2);
@@ -103769,7 +103788,7 @@ function planSummary(plan, granularitySeconds) {
   const unit = granularitySeconds === 60 ? "min" : `\xD7 ${granularitySeconds} s`;
   const saved = result.baselineExpectedIncrements - result.expectedIncrements;
   const lines = [
-    "## Carpool plan",
+    "### This run's plan",
     "",
     `${model.units.length} units in ${result.groups.length} groups. Expected billing: **${result.expectedIncrements.toFixed(1)} ${unit}** per run, against ${result.baselineExpectedIncrements.toFixed(1)} ${unit} with one unit per job (${saved >= 0 ? `${saved.toFixed(1)} saved` : `${(-saved).toFixed(1)} more`}).`,
     "",
@@ -103794,6 +103813,78 @@ function planSummary(plan, granularitySeconds) {
       "",
       `${thin.length} units have fewer than 3 samples, so their spread leans on the default: ${thin.map((u) => u.name).join(", ")}.`
     );
+  }
+  return `${lines.join("\n")}
+`;
+}
+
+// src/savings.ts
+function measureSavings(records, jobs, overheadSeconds, granularitySeconds, runsLast30Days) {
+  const byRun = /* @__PURE__ */ new Map();
+  for (const record of records) {
+    const list = byRun.get(record.runId) ?? [];
+    list.push(record);
+    byRun.set(record.runId, list);
+  }
+  const runs = [...byRun.entries()].sort(([a], [b]) => b - a).map(([runId, runRecords]) => {
+    let actual2 = 0;
+    let withoutCarpool2 = 0;
+    let measuredJobs = 0;
+    for (const { record } of runRecords) {
+      const work = record.units.reduce((sum, unit) => sum + unit.seconds, 0);
+      const job = record.runner ? jobs.get(runId)?.find((candidate) => candidate.runner === record.runner) : void 0;
+      if (job && job.seconds >= work) {
+        actual2 += billedIncrements(job.seconds, granularitySeconds);
+        measuredJobs++;
+      } else {
+        actual2 += billedIncrements(overheadSeconds + work, granularitySeconds);
+      }
+      for (const unit of record.units) {
+        withoutCarpool2 += billedIncrements(overheadSeconds + unit.seconds, granularitySeconds);
+      }
+    }
+    return { runId, actual: actual2, withoutCarpool: withoutCarpool2, measuredJobs, jobs: runRecords.length };
+  });
+  if (runs.length === 0) {
+    return void 0;
+  }
+  const actual = runs.reduce((sum, run) => sum + run.actual, 0);
+  const withoutCarpool = runs.reduce((sum, run) => sum + run.withoutCarpool, 0);
+  const saved = withoutCarpool - actual;
+  const savedPerRun = saved / runs.length;
+  return {
+    runs,
+    actual,
+    withoutCarpool,
+    saved,
+    savedShare: withoutCarpool > 0 ? saved / withoutCarpool : 0,
+    savedPerRun,
+    ...runsLast30Days !== void 0 ? { runsLast30Days, projectedMonthly: savedPerRun * runsLast30Days } : {}
+  };
+}
+var plural = (count, word) => `${count.toLocaleString("en-US")} ${word}${count === 1 ? "" : "s"}`;
+function savingsHeadline(report, expected, granularitySeconds, pricePerIncrement) {
+  const unit = granularitySeconds === 60 ? "billed minute" : "billed increment";
+  const money = (increments) => pricePerIncrement > 0 ? `, about $${(increments * pricePerIncrement).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : "";
+  if (!report || report.withoutCarpool === 0) {
+    return `## \u{1F697} Carpool expects to save ${plural(Math.round(expected.saved), unit)} per run (${Math.round(expected.share * 100)}%)
+
+Measured savings appear here once runs have recorded their timings.
+`;
+  }
+  const lines = [
+    `## \u{1F697} Carpool saved ${plural(report.saved, unit)} over the last ${plural(report.runs.length, "run")} (${Math.round(report.savedShare * 100)}%)`,
+    "",
+    `Those runs billed ${plural(report.actual, unit)}. One job per unit would have billed ${plural(report.withoutCarpool, unit)}.`
+  ];
+  if (report.projectedMonthly !== void 0 && report.runsLast30Days !== void 0) {
+    const monthly = Math.round(report.projectedMonthly);
+    lines.push(
+      "",
+      `At this workflow's pace (${plural(report.runsLast30Days, "run")} in the last 30 days), that is about **${plural(monthly, unit)} a month**${money(monthly)}.`
+    );
+  } else if (pricePerIncrement > 0) {
+    lines.push("", `That is about $${(report.saved * pricePerIncrement).toFixed(2)} so far.`);
   }
   return `${lines.join("\n")}
 `;
@@ -103864,6 +103955,9 @@ async function main() {
   const pool = getInput("pool") || "default";
   let runs = [];
   let overheads = [];
+  let records = [];
+  let jobs = /* @__PURE__ */ new Map();
+  let runsLast30Days;
   if (booleanInput("history", true)) {
     const token = getInput("token");
     const branches = parseList(getInput("history-branches"));
@@ -103877,8 +103971,10 @@ async function main() {
       }
     }
     try {
-      const history = await loadHistory(githubHistoryClient(token, context2.repo), {
-        workflow: getInput("history-workflow") || currentWorkflowFile(process.env.GITHUB_WORKFLOW_REF),
+      const client2 = githubHistoryClient(token, context2.repo);
+      const workflow = getInput("history-workflow") || currentWorkflowFile(process.env.GITHUB_WORKFLOW_REF);
+      const history = await loadHistory(client2, {
+        workflow,
         branches,
         runs: numberInput("history-runs", 5, 1),
         pool,
@@ -103890,6 +103986,13 @@ async function main() {
       }
       runs = runSamples(history.records);
       overheads = overheadSamples(history.records, history.jobs);
+      records = history.records;
+      jobs = history.jobs;
+      try {
+        runsLast30Days = await client2.countRecentRuns(workflow, 30);
+      } catch (error2) {
+        info(`Could not count recent runs, so no monthly projection: ${describeError(error2)}`);
+      }
       info(
         `Read ${history.records.length} timing records from ${history.runsRead} runs on ${branches.join(", ")}, and ${overheads.length} job setup times.`
       );
@@ -103920,7 +104023,34 @@ async function main() {
     "units-without-history",
     plan.model.units.filter((unit) => unit.source !== "history").map((unit) => unit.name).join(" ")
   );
-  const summary2 = planSummary(plan, granularitySeconds);
+  const savings = measureSavings(
+    records,
+    jobs,
+    plan.overheadSeconds,
+    granularitySeconds,
+    runsLast30Days
+  );
+  if (savings) {
+    setOutput("saved-increments", savings.saved);
+    setOutput("saved-increments-per-run", savings.savedPerRun.toFixed(1));
+    setOutput("saved-share", savings.savedShare.toFixed(3));
+    setOutput("runs-measured", savings.runs.length);
+    if (savings.projectedMonthly !== void 0) {
+      setOutput("projected-monthly-saved-increments", Math.round(savings.projectedMonthly));
+    }
+  }
+  const expectedSaved = plan.result.baselineExpectedIncrements - plan.result.expectedIncrements;
+  const headline = savingsHeadline(
+    savings,
+    {
+      saved: expectedSaved,
+      share: plan.result.baselineExpectedIncrements > 0 ? expectedSaved / plan.result.baselineExpectedIncrements : 0
+    },
+    granularitySeconds,
+    numberInput("price-per-minute", 0) * (granularitySeconds / 60)
+  );
+  const summary2 = `${headline}
+${planSummary(plan, granularitySeconds)}`;
   info(summary2);
   await summary.addRaw(summary2).write();
 }

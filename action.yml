@@ -74,6 +74,10 @@ inputs:
     description: Also plan for whole runs being slower or faster than usual, not only for each unit's own variation. Off by default because it favors fewer, longer groups.
     required: false
     default: "false"
+  price-per-minute:
+    description: Price of one billed runner minute, such as 0.008. When set, the savings headline shows money as well as minutes.
+    required: false
+    default: "0"
   default-seconds:
     description: Estimate for a unit with no history and no seed, in seconds.
     required: false
@@ -92,6 +96,16 @@ outputs:
     description: Estimated billing increments per run with one unit per job.
   overhead-seconds:
     description: Setup time per job the plan used, learned or configured.
+  saved-increments:
+    description: Billed increments saved over the history window, measured against one job per unit.
+  saved-increments-per-run:
+    description: Measured saving per run, in billed increments.
+  saved-share:
+    description: Measured saving as a share of what one job per unit would have billed, from 0 to 1.
+  projected-monthly-saved-increments:
+    description: Measured saving per run times this workflow's runs in the last 30 days.
+  runs-measured:
+    description: How many recent runs the savings figures cover.
   units:
     description: Every unit planned, space-separated.
   units-without-history:

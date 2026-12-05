@@ -91,7 +91,28 @@ export function driftWarning(input: DriftInput): string | undefined {
   return `This group ran about ${Math.round(actual)} s against a plan of ${Math.round(input.plannedSeconds)} s, so it bills ${billed} increments instead of ${planned}. The next plan uses these timings and re-packs.`;
 }
 
-export function runSummary(result: RunResult, label: string): string {
+export interface SummaryBilling {
+  readonly overheadSeconds: number;
+  readonly granularitySeconds: number;
+}
+
+/** How this job bills compared with running each of its units as a job of its own. */
+export function carpoolLine(result: RunResult, billing: SummaryBilling): string | undefined {
+  if (result.timings.length < 2) {
+    return undefined;
+  }
+  const g = billing.granularitySeconds;
+  const together = billedIncrements(billing.overheadSeconds + result.totalSeconds, g);
+  const alone = result.timings.reduce(
+    (sum, t) => sum + billedIncrements(billing.overheadSeconds + t.seconds, g),
+    0,
+  );
+  const unit = g === 60 ? 'minute' : 'increment';
+  return `🚗 Together these ${result.timings.length} units bill about ${together} ${unit}${together === 1 ? '' : 's'}; run alone they would bill ${alone}.`;
+}
+
+export function runSummary(result: RunResult, label: string, billing?: SummaryBilling): string {
+  const line = billing ? carpoolLine(result, billing) : undefined;
   const lines = [
     `## Carpool group ${label}`,
     '',
@@ -104,6 +125,7 @@ export function runSummary(result: RunResult, label: string): string {
     ...result.skipped.map((name) => `| ${name} | — | skipped |`),
     '',
     `Total: ${result.totalSeconds} s of work.`,
+    ...(line ? ['', line] : []),
   ];
   return `${lines.join('\n')}\n`;
 }

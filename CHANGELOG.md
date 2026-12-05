@@ -4,6 +4,16 @@ All notable changes are recorded here. The project follows [Semantic Versioning]
 
 ## Unreleased
 
+### Added
+
+- The plan summary leads with measured savings: billed minutes saved over recent runs against one
+  job per unit, as a share and projected over a month at the workflow's real run rate. Carpooled
+  jobs are billed from their real durations in the jobs API.
+- `price-per-minute` input to show savings in money.
+- `saved-increments`, `saved-increments-per-run`, `saved-share`, `projected-monthly-saved-increments`
+  and `runs-measured` outputs.
+- Each run job's summary says how its group bills against its units run alone.
+
 ## 1.0.1 - 2026-12-04
 
 ### Changed

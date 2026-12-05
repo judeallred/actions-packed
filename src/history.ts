@@ -3,13 +3,21 @@ import { type JobDuration, parseTimingRecord, type RunRecord } from './timings.j
 
 /** The calls history needs, kept narrow so tests can supply a fake. */
 export interface HistoryClient {
-  /** IDs of recent completed runs of a workflow on one branch, newest first. */
-  listRunIds(workflow: string, branch: string, limit: number): Promise<number[]>;
+  /** Recent completed runs of a workflow on one branch, newest first. */
+  listRuns(workflow: string, branch: string, limit: number): Promise<RunInfo[]>;
   listArtifacts(runId: number): Promise<{ id: number; name: string }[]>;
   /** Contents of every file in an artifact. */
   readArtifact(runId: number, artifactId: number): Promise<string[]>;
   /** Runner name and duration of each job in a run's latest attempt. */
   listJobs(runId: number): Promise<JobDuration[]>;
+  /** How many runs of a workflow, on any branch, were created in the last `days` days. */
+  countRecentRuns(workflow: string, days: number): Promise<number>;
+}
+
+export interface RunInfo {
+  readonly id: number;
+  /** When the run was created, in milliseconds since the epoch. */
+  readonly createdAt: number;
 }
 
 export interface HistoryOptions {
@@ -25,6 +33,8 @@ export interface HistoryResult {
   readonly records: RunRecord[];
   /** Job durations per run, for learning setup time. Only runs whose records name a runner. */
   readonly jobs: Map<number, JobDuration[]>;
+  /** Creation time of each run read, in milliseconds since the epoch. */
+  readonly runTimes: Map<number, number>;
   readonly runsRead: number;
   readonly warnings: string[];
 }
@@ -55,12 +65,12 @@ export async function loadHistory(
   options: HistoryOptions,
 ): Promise<HistoryResult> {
   const warnings: string[] = [];
-  const runIds = new Set<number>();
+  const runTimes = new Map<number, number>();
   for (const branch of options.branches) {
     try {
-      for (const id of await client.listRunIds(options.workflow, branch, options.runs + 1)) {
-        if (id !== options.excludeRunId) {
-          runIds.add(id);
+      for (const run of await client.listRuns(options.workflow, branch, options.runs + 1)) {
+        if (run.id !== options.excludeRunId) {
+          runTimes.set(run.id, run.createdAt);
         }
       }
     } catch (error) {
@@ -68,7 +78,7 @@ export async function loadHistory(
     }
   }
   // Run IDs increase over time, so the largest are the most recent.
-  const selected = [...runIds].sort((a, b) => b - a).slice(0, options.runs);
+  const selected = [...runTimes.keys()].sort((a, b) => b - a).slice(0, options.runs);
   const prefix = timingArtifactPoolPrefix(options.pool);
 
   const listed = await mapWithConcurrency(selected, options.concurrency, async (runId) => {
@@ -113,7 +123,13 @@ export async function loadHistory(
     }
   });
 
-  return { records, jobs, runsRead: selected.length, warnings };
+  return {
+    records,
+    jobs,
+    runTimes: new Map(selected.map((id) => [id, runTimes.get(id) as number])),
+    runsRead: selected.length,
+    warnings,
+  };
 }
 
 function describe(error: unknown): string {
