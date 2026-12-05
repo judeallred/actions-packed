@@ -1,4 +1,4 @@
-name: Carpool
+name: Actions Carpool
 description: Packs short CI jobs together so each ends closer to the minute mark, cutting billed minutes without slowing your run.
 author: Jude Allred
 branding:

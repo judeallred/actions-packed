@@ -4,6 +4,16 @@ All notable changes are recorded here. The project follows [Semantic Versioning]
 
 ## Unreleased
 
+## 1.0.1 - 2026-12-04
+
+### Changed
+
+- The action is named Actions Carpool, because GitHub Marketplace names cannot match an existing
+  GitHub account, and `carpool` is one. Workflows are unaffected: keep using
+  `judeallred/carpool-action@v1` and `judeallred/carpool-action/run@v1`.
+- The release workflow points the major tag at the release commit rather than the release tag.
+- `glob` under `@actions/artifact` is overridden to a patched release.
+
 ## 1.0.0 - 2026-12-04
 
 First public release.

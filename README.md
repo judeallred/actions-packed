@@ -1,4 +1,4 @@
-# Carpool
+# Actions Carpool
 
 [![CI](https://github.com/judeallred/carpool-action/actions/workflows/ci.yml/badge.svg)](https://github.com/judeallred/carpool-action/actions/workflows/ci.yml)
 [![Self-test](https://github.com/judeallred/carpool-action/actions/workflows/self-test.yml/badge.svg)](https://github.com/judeallred/carpool-action/actions/workflows/self-test.yml)
