@@ -1,6 +1,6 @@
 {
   "name": "carpool-action",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "private": true,
   "description": "Pack short CI jobs onto shared runners to cut billed minutes.",
   "license": "MIT",

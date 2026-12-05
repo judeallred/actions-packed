@@ -103177,6 +103177,8 @@ function median(values) {
 }
 
 // src/history.ts
+var SCAN_FACTOR = 6;
+var MIN_SCAN = 30;
 async function mapWithConcurrency(items, limit, fn) {
   const results = new Array(items.length);
   let next = 0;
@@ -103192,9 +103194,10 @@ async function mapWithConcurrency(items, limit, fn) {
 async function loadHistory(client2, options) {
   const warnings = [];
   const runTimes = /* @__PURE__ */ new Map();
+  const scan = Math.max(options.runs * SCAN_FACTOR, MIN_SCAN);
   for (const branch of options.branches) {
     try {
-      for (const run of await client2.listRuns(options.workflow, branch, options.runs + 1)) {
+      for (const run of await client2.listRuns(options.workflow, branch, scan)) {
         if (run.id !== options.excludeRunId) {
           runTimes.set(run.id, run.createdAt);
         }
@@ -103203,37 +103206,45 @@ async function loadHistory(client2, options) {
       warnings.push(`Could not list runs of ${options.workflow} on ${branch}: ${describe(error2)}`);
     }
   }
-  const selected = [...runTimes.keys()].sort((a, b) => b - a).slice(0, options.runs);
+  const candidates = [...runTimes.keys()].sort((a, b) => b - a);
   const prefix2 = timingArtifactPoolPrefix(options.pool);
-  const listed = await mapWithConcurrency(selected, options.concurrency, async (runId) => {
-    try {
-      const artifacts = await client2.listArtifacts(runId);
-      return artifacts.filter((a) => a.name.startsWith(prefix2)).map((a) => ({ runId, ...a }));
-    } catch (error2) {
-      warnings.push(`Could not list artifacts of run ${runId}: ${describe(error2)}`);
-      return [];
-    }
-  });
-  const downloaded = await mapWithConcurrency(
-    listed.flat(),
-    options.concurrency,
-    async (artifact) => {
-      const records2 = [];
+  const selected = [];
+  const listed = [];
+  for (let start = 0; start < candidates.length && selected.length < options.runs; start += options.concurrency) {
+    const batch = candidates.slice(start, start + options.concurrency);
+    const found = await mapWithConcurrency(batch, options.concurrency, async (runId) => {
       try {
-        for (const text of await client2.readArtifact(artifact.runId, artifact.id)) {
-          const record = parseTimingRecord(text);
-          if (record.pool === options.pool) {
-            records2.push({ runId: artifact.runId, record });
-          }
-        }
+        const artifacts = await client2.listArtifacts(runId);
+        return artifacts.filter((a) => a.name.startsWith(prefix2)).map((a) => ({ runId, ...a }));
       } catch (error2) {
-        warnings.push(
-          `Skipped artifact ${artifact.name} of run ${artifact.runId}: ${describe(error2)}`
-        );
+        warnings.push(`Could not list artifacts of run ${runId}: ${describe(error2)}`);
+        return [];
       }
-      return records2;
+    });
+    batch.forEach((runId, index) => {
+      const artifacts = found[index] ?? [];
+      if (artifacts.length > 0 && selected.length < options.runs) {
+        selected.push(runId);
+        listed.push(...artifacts);
+      }
+    });
+  }
+  const downloaded = await mapWithConcurrency(listed, options.concurrency, async (artifact) => {
+    const records2 = [];
+    try {
+      for (const text of await client2.readArtifact(artifact.runId, artifact.id)) {
+        const record = parseTimingRecord(text);
+        if (record.pool === options.pool) {
+          records2.push({ runId: artifact.runId, record });
+        }
+      }
+    } catch (error2) {
+      warnings.push(
+        `Skipped artifact ${artifact.name} of run ${artifact.runId}: ${describe(error2)}`
+      );
     }
-  );
+    return records2;
+  });
   const records = downloaded.flat();
   const jobs = /* @__PURE__ */ new Map();
   const runsWithRunners = [...new Set(records.filter((r) => r.record.runner).map((r) => r.runId))];
@@ -103792,7 +103803,7 @@ function planSummary(plan, granularitySeconds) {
     "",
     `${model.units.length} units in ${result.groups.length} groups. Expected billing: **${result.expectedIncrements.toFixed(1)} ${unit}** per run, against ${result.baselineExpectedIncrements.toFixed(1)} ${unit} with one unit per job (${saved >= 0 ? `${saved.toFixed(1)} saved` : `${(-saved).toFixed(1)} more`}).`,
     "",
-    `Setup per job: ${Math.round(plan.overheadSeconds)} s (${plan.overheadSource}). Runs vary as a whole by about ${percent(model.runLogSigma)}, measured over ${model.runs} runs.`,
+    `Setup per job: ${Math.round(plan.overheadSeconds)} s (${plan.overheadSource}). Runs vary as a whole by about ${percent(model.runLogSigma)}, measured over ${model.runs} run${model.runs === 1 ? "" : "s"}.`,
     "",
     "| Group | Typical | Expected billing | Units |",
     "| --- | --- | --- | --- |",
@@ -103833,14 +103844,17 @@ function measureSavings(records, jobs, overheadSeconds, granularitySeconds, runs
     for (const { record } of runRecords) {
       const work = record.units.reduce((sum, unit) => sum + unit.seconds, 0);
       const job = record.runner ? jobs.get(runId)?.find((candidate) => candidate.runner === record.runner) : void 0;
+      const billed = job && job.seconds >= work ? billedIncrements(job.seconds, granularitySeconds) : billedIncrements(overheadSeconds + work, granularitySeconds);
       if (job && job.seconds >= work) {
-        actual2 += billedIncrements(job.seconds, granularitySeconds);
         measuredJobs++;
-      } else {
-        actual2 += billedIncrements(overheadSeconds + work, granularitySeconds);
       }
-      for (const unit of record.units) {
-        withoutCarpool2 += billedIncrements(overheadSeconds + unit.seconds, granularitySeconds);
+      actual2 += billed;
+      if (record.units.length === 1) {
+        withoutCarpool2 += billed;
+      } else {
+        for (const unit of record.units) {
+          withoutCarpool2 += billedIncrements(overheadSeconds + unit.seconds, granularitySeconds);
+        }
       }
     }
     return { runId, actual: actual2, withoutCarpool: withoutCarpool2, measuredJobs, jobs: runRecords.length };
@@ -103871,6 +103885,12 @@ function savingsHeadline(report, expected, granularitySeconds, pricePerIncrement
     return `## \u{1F697} Carpool expects to save ${plural(Math.round(expected.saved), unit)} per run (${Math.round(expected.share * 100)}%)
 
 Measured savings appear here once runs have recorded their timings.
+`;
+  }
+  if (report.saved <= 0) {
+    return `## \u{1F697} Carpool has not saved billed minutes yet
+
+The last ${plural(report.runs.length, "run")} billed ${plural(report.actual, plainUnit)}, the same as one job per unit would have. That is expected while history builds up, after which this plan expects to save ${plural(Math.round(expected.saved), unit)} per run (${Math.round(expected.share * 100)}%).
 `;
   }
   const lines = [

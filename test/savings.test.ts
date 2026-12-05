@@ -115,3 +115,33 @@ describe('carpoolLine', () => {
     ).toBeUndefined();
   });
 });
+
+describe('savings edge cases', () => {
+  it('counts a single-unit job the same on both sides, so a cold start saves exactly zero', () => {
+    // A learned setup of 25 s would estimate 25 + 30 = 55 s (one minute) for each unit, while the
+    // real jobs ran 61 s (two minutes). Single-unit jobs must not show a phantom difference.
+    const report = measureSavings(
+      [record(1, [30], 'r1'), record(1, [30], 'r2')],
+      new Map([
+        [
+          1,
+          [
+            { runner: 'r1', seconds: 61 },
+            { runner: 'r2', seconds: 61 },
+          ],
+        ],
+      ]),
+      25,
+      60,
+    );
+    expect(report).toMatchObject({ actual: 4, withoutCarpool: 4, saved: 0 });
+  });
+
+  it('never shows negative savings in the headline', () => {
+    const report = measureSavings([record(1, [30])], new Map(), 20, 60, 100);
+    const text = savingsHeadline(report, { saved: 12, share: 0.25 }, 60, 0.004);
+    expect(text).toMatch(/has not saved billed minutes yet/);
+    expect(text).not.toMatch(/-\d/);
+    expect(text).toMatch(/expects to save 12 billed minutes per run \(25%\)/);
+  });
+});

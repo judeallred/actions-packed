@@ -118,3 +118,21 @@ describe('loadHistory', () => {
     expect(result.warnings.some((w) => /rate limited/.test(w))).toBe(true);
   });
 });
+
+describe('loadHistory on a busy default branch', () => {
+  it('looks past recent runs without timings to find runs that have them', async () => {
+    // main has 40 newer runs from before adoption; only the feature branch has timings.
+    const mainRuns = Array.from({ length: 40 }, (_, i) => ({ id: 1000 + i, createdAt: i }));
+    const featureRuns = [500, 400, 300].map((id) => ({ id, createdAt: id }));
+    const result = await loadHistory(
+      fakeClient({
+        listRuns: async (_workflow, branch) => (branch === 'main' ? mainRuns : featureRuns),
+        listArtifacts: async (runId) =>
+          runId < 1000 ? [{ id: runId * 10, name: 'carpool-timings-default-1-1' }] : [],
+      }),
+      { ...options, branches: ['main', 'feature'], runs: 3, excludeRunId: 0 },
+    );
+    expect([...new Set(result.records.map((r) => r.runId))].sort()).toEqual([300, 400, 500]);
+    expect(result.runsRead).toBe(3);
+  });
+});

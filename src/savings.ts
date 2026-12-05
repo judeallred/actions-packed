@@ -56,14 +56,21 @@ export function measureSavings(
         const job = record.runner
           ? jobs.get(runId)?.find((candidate) => candidate.runner === record.runner)
           : undefined;
+        const billed =
+          job && job.seconds >= work
+            ? billedIncrements(job.seconds, granularitySeconds)
+            : billedIncrements(overheadSeconds + work, granularitySeconds);
         if (job && job.seconds >= work) {
-          actual += billedIncrements(job.seconds, granularitySeconds);
           measuredJobs++;
-        } else {
-          actual += billedIncrements(overheadSeconds + work, granularitySeconds);
         }
-        for (const unit of record.units) {
-          withoutCarpool += billedIncrements(overheadSeconds + unit.seconds, granularitySeconds);
+        actual += billed;
+        if (record.units.length === 1) {
+          // A job that ran one unit is exactly what that unit costs on its own.
+          withoutCarpool += billed;
+        } else {
+          for (const unit of record.units) {
+            withoutCarpool += billedIncrements(overheadSeconds + unit.seconds, granularitySeconds);
+          }
         }
       }
       return { runId, actual, withoutCarpool, measuredJobs, jobs: runRecords.length };
@@ -106,6 +113,9 @@ export function savingsHeadline(
       : '';
   if (!report || report.withoutCarpool === 0) {
     return `## 🚗 Carpool expects to save ${plural(Math.round(expected.saved), unit)} per run (${Math.round(expected.share * 100)}%)\n\nMeasured savings appear here once runs have recorded their timings.\n`;
+  }
+  if (report.saved <= 0) {
+    return `## 🚗 Carpool has not saved billed minutes yet\n\nThe last ${plural(report.runs.length, 'run')} billed ${plural(report.actual, plainUnit)}, the same as one job per unit would have. That is expected while history builds up, after which this plan expects to save ${plural(Math.round(expected.saved), unit)} per run (${Math.round(expected.share * 100)}%).\n`;
   }
   const lines = [
     `## 🚗 Carpool saved ${plural(report.saved, unit)} over the last ${plural(report.runs.length, 'run')} (${Math.round(report.savedShare * 100)}%)`,

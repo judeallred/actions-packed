@@ -4,6 +4,19 @@ All notable changes are recorded here. The project follows [Semantic Versioning]
 
 ## Unreleased
 
+## 1.1.1 - 2026-12-05
+
+### Fixed
+
+- History scans back past recent runs that have no timings, such as a busy default branch from
+  before Carpool was adopted, until it finds the configured number of runs that do. Previously it
+  read only the latest few runs, which could leave a plan with almost no history.
+- A job that ran a single unit counts the same on both sides of the savings comparison, so a run
+  that did not carpool shows exactly zero saved rather than a phantom difference.
+- The savings headline says Carpool has not saved minutes yet, instead of showing negative minutes
+  or money, while history builds up.
+- "measured over 1 runs" reads "1 run".
+
 ## 1.1.0 - 2026-12-05
 
 ### Changed

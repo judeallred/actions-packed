@@ -39,6 +39,10 @@ export interface HistoryResult {
   readonly warnings: string[];
 }
 
+/** How many runs to scan per run wanted, and the least to scan, when looking for timings. */
+const SCAN_FACTOR = 6;
+const MIN_SCAN = 30;
+
 async function mapWithConcurrency<T, R>(
   items: readonly T[],
   limit: number,
@@ -66,9 +70,12 @@ export async function loadHistory(
 ): Promise<HistoryResult> {
   const warnings: string[] = [];
   const runTimes = new Map<number, number>();
+  // Look further back than the runs wanted, because many recent runs may have no timings for this
+  // pool: a busy default branch from before Carpool was adopted, or runs that skipped these jobs.
+  const scan = Math.max(options.runs * SCAN_FACTOR, MIN_SCAN);
   for (const branch of options.branches) {
     try {
-      for (const run of await client.listRuns(options.workflow, branch, options.runs + 1)) {
+      for (const run of await client.listRuns(options.workflow, branch, scan)) {
         if (run.id !== options.excludeRunId) {
           runTimes.set(run.id, run.createdAt);
         }
@@ -77,40 +84,52 @@ export async function loadHistory(
       warnings.push(`Could not list runs of ${options.workflow} on ${branch}: ${describe(error)}`);
     }
   }
-  // Run IDs increase over time, so the largest are the most recent.
-  const selected = [...runTimes.keys()].sort((a, b) => b - a).slice(0, options.runs);
+  // Run IDs increase over time, so the largest are the most recent. Walk them newest first, a batch
+  // at a time, until enough runs with this pool's timings are found.
+  const candidates = [...runTimes.keys()].sort((a, b) => b - a);
   const prefix = timingArtifactPoolPrefix(options.pool);
-
-  const listed = await mapWithConcurrency(selected, options.concurrency, async (runId) => {
-    try {
-      const artifacts = await client.listArtifacts(runId);
-      return artifacts.filter((a) => a.name.startsWith(prefix)).map((a) => ({ runId, ...a }));
-    } catch (error) {
-      warnings.push(`Could not list artifacts of run ${runId}: ${describe(error)}`);
-      return [];
-    }
-  });
-
-  const downloaded = await mapWithConcurrency(
-    listed.flat(),
-    options.concurrency,
-    async (artifact) => {
-      const records: RunRecord[] = [];
+  const selected: number[] = [];
+  const listed: { runId: number; id: number; name: string }[] = [];
+  for (
+    let start = 0;
+    start < candidates.length && selected.length < options.runs;
+    start += options.concurrency
+  ) {
+    const batch = candidates.slice(start, start + options.concurrency);
+    const found = await mapWithConcurrency(batch, options.concurrency, async (runId) => {
       try {
-        for (const text of await client.readArtifact(artifact.runId, artifact.id)) {
-          const record = parseTimingRecord(text);
-          if (record.pool === options.pool) {
-            records.push({ runId: artifact.runId, record });
-          }
-        }
+        const artifacts = await client.listArtifacts(runId);
+        return artifacts.filter((a) => a.name.startsWith(prefix)).map((a) => ({ runId, ...a }));
       } catch (error) {
-        warnings.push(
-          `Skipped artifact ${artifact.name} of run ${artifact.runId}: ${describe(error)}`,
-        );
+        warnings.push(`Could not list artifacts of run ${runId}: ${describe(error)}`);
+        return [];
       }
-      return records;
-    },
-  );
+    });
+    batch.forEach((runId, index) => {
+      const artifacts = found[index] ?? [];
+      if (artifacts.length > 0 && selected.length < options.runs) {
+        selected.push(runId);
+        listed.push(...artifacts);
+      }
+    });
+  }
+
+  const downloaded = await mapWithConcurrency(listed, options.concurrency, async (artifact) => {
+    const records: RunRecord[] = [];
+    try {
+      for (const text of await client.readArtifact(artifact.runId, artifact.id)) {
+        const record = parseTimingRecord(text);
+        if (record.pool === options.pool) {
+          records.push({ runId: artifact.runId, record });
+        }
+      }
+    } catch (error) {
+      warnings.push(
+        `Skipped artifact ${artifact.name} of run ${artifact.runId}: ${describe(error)}`,
+      );
+    }
+    return records;
+  });
   const records = downloaded.flat();
 
   const jobs = new Map<number, JobDuration[]>();

@@ -84,7 +84,7 @@ export function planSummary(plan: Plan, granularitySeconds: number): string {
     '',
     `${model.units.length} units in ${result.groups.length} groups. Expected billing: **${result.expectedIncrements.toFixed(1)} ${unit}** per run, against ${result.baselineExpectedIncrements.toFixed(1)} ${unit} with one unit per job (${saved >= 0 ? `${saved.toFixed(1)} saved` : `${(-saved).toFixed(1)} more`}).`,
     '',
-    `Setup per job: ${Math.round(plan.overheadSeconds)} s (${plan.overheadSource}). Runs vary as a whole by about ${percent(model.runLogSigma)}, measured over ${model.runs} runs.`,
+    `Setup per job: ${Math.round(plan.overheadSeconds)} s (${plan.overheadSource}). Runs vary as a whole by about ${percent(model.runLogSigma)}, measured over ${model.runs} run${model.runs === 1 ? '' : 's'}.`,
     '',
     '| Group | Typical | Expected billing | Units |',
     '| --- | --- | --- | --- |',
