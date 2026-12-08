@@ -71,7 +71,7 @@ export async function loadHistory(
   const warnings: string[] = [];
   const runTimes = new Map<number, number>();
   // Look further back than the runs wanted, because many recent runs may have no timings for this
-  // pool: a busy default branch from before Carpool was adopted, or runs that skipped these jobs.
+  // pool: a busy default branch from before Actions Packed was adopted, or runs that skipped these jobs.
   const scan = Math.max(options.runs * SCAN_FACTOR, MIN_SCAN);
   for (const branch of options.branches) {
     try {

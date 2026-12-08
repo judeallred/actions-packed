@@ -16,8 +16,8 @@ function fakeClient(overrides: Partial<HistoryClient> = {}): HistoryClient {
     listRuns: async (_workflow, branch) =>
       (branch === 'main' ? [30, 20, 10] : [25]).map((id) => ({ id, createdAt: id * 1000 })),
     listArtifacts: async (runId) => [
-      { id: runId * 10, name: 'carpool-timings-default-1-1' },
-      { id: runId * 10 + 1, name: 'carpool-timings-other-1-1' },
+      { id: runId * 10, name: 'actions-packed-timings-default-1-1' },
+      { id: runId * 10 + 1, name: 'actions-packed-timings-other-1-1' },
       { id: runId * 10 + 2, name: 'unrelated' },
     ],
     readArtifact: async (runId, artifactId) =>
@@ -128,7 +128,7 @@ describe('loadHistory on a busy default branch', () => {
       fakeClient({
         listRuns: async (_workflow, branch) => (branch === 'main' ? mainRuns : featureRuns),
         listArtifacts: async (runId) =>
-          runId < 1000 ? [{ id: runId * 10, name: 'carpool-timings-default-1-1' }] : [],
+          runId < 1000 ? [{ id: runId * 10, name: 'actions-packed-timings-default-1-1' }] : [],
       }),
       { ...options, branches: ['main', 'feature'], runs: 3, excludeRunId: 0 },
     );

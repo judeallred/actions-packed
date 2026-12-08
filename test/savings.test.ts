@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { carpoolLine } from '../src/run.js';
+import { packedLine } from '../src/run.js';
 import { measureSavings, savingsHeadline } from '../src/savings.js';
 import type { RunRecord, TimingRecord } from '../src/timings.js';
 
@@ -16,7 +16,7 @@ const record = (runId: number, seconds: number[], runner?: string): RunRecord =>
 
 describe('measureSavings', () => {
   it('compares real job billing with one job per unit', () => {
-    // One carpooled job ran 70 s + 70 s of units in 160 s: three minutes. Alone, each unit plus
+    // One packed job ran 70 s + 70 s of units in 160 s: three minutes. Alone, each unit plus
     // 20 s of setup is 90 s: two minutes each, four in all.
     const report = measureSavings(
       [record(1, [70, 70], 'r1')],
@@ -24,14 +24,14 @@ describe('measureSavings', () => {
       20,
       60,
     );
-    expect(report).toMatchObject({ actual: 3, withoutCarpool: 4, saved: 1, savedPerRun: 1 });
+    expect(report).toMatchObject({ actual: 3, withoutPacking: 4, saved: 1, savedPerRun: 1 });
     expect(report?.savedShare).toBeCloseTo(0.25, 10);
     expect(report?.runs[0]?.measuredJobs).toBe(1);
   });
 
   it('estimates a job without a runner from setup plus its recorded work', () => {
     const report = measureSavings([record(1, [70, 70])], new Map(), 20, 60);
-    expect(report).toMatchObject({ actual: 3, withoutCarpool: 4 });
+    expect(report).toMatchObject({ actual: 3, withoutPacking: 4 });
     expect(report?.runs[0]?.measuredJobs).toBe(0);
   });
 
@@ -72,7 +72,7 @@ describe('savingsHeadline', () => {
       600,
     );
     const text = savingsHeadline(report, { saved: 0, share: 0 }, 60, 0.008);
-    expect(text).toMatch(/Carpool saved 2 billed minutes over the last 2 runs \(25%\)/);
+    expect(text).toMatch(/Actions Packed saved 2 billed minutes over the last 2 runs \(25%\)/);
     expect(text).toMatch(/about \*\*600 billed minutes a month\*\*, about \$4\.80/);
   });
 
@@ -82,9 +82,9 @@ describe('savingsHeadline', () => {
   });
 });
 
-describe('carpoolLine', () => {
+describe('packedLine', () => {
   it('compares this job with its units run alone', () => {
-    const line = carpoolLine(
+    const line = packedLine(
       {
         timings: [
           { name: 'a', seconds: 70, outcome: 'success' },
@@ -97,13 +97,13 @@ describe('carpoolLine', () => {
       { overheadSeconds: 20, granularitySeconds: 60 },
     );
     expect(line).toBe(
-      '🚗 Together these 2 units bill about 3 minutes; run alone they would bill 4.',
+      '📦 Together these 2 units bill about 3 minutes; run alone they would bill 4.',
     );
   });
 
   it('says nothing for a single unit', () => {
     expect(
-      carpoolLine(
+      packedLine(
         {
           timings: [{ name: 'a', seconds: 70, outcome: 'success' }],
           failed: [],
@@ -134,7 +134,7 @@ describe('savings edge cases', () => {
       25,
       60,
     );
-    expect(report).toMatchObject({ actual: 4, withoutCarpool: 4, saved: 0 });
+    expect(report).toMatchObject({ actual: 4, withoutPacking: 4, saved: 0 });
   });
 
   it('never shows negative savings in the headline', () => {

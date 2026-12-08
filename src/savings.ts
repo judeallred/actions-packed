@@ -1,13 +1,13 @@
 import { billedIncrements } from './pack.js';
 import type { JobDuration, RunRecord } from './timings.js';
 
-/** What one recorded run billed with Carpool, and what the same work would have billed without. */
+/** What one recorded run billed with Actions Packed, and what the same work would have billed without. */
 export interface RunSavings {
   readonly runId: number;
-  /** Increments the carpooled jobs billed. */
+  /** Increments the packed jobs billed. */
   readonly actual: number;
   /** Increments the same units would have billed as one job each, with the same setup per job. */
-  readonly withoutCarpool: number;
+  readonly withoutPacking: number;
   /** Jobs whose billing came from their real duration rather than an estimate. */
   readonly measuredJobs: number;
   readonly jobs: number;
@@ -16,7 +16,7 @@ export interface RunSavings {
 export interface SavingsReport {
   readonly runs: readonly RunSavings[];
   readonly actual: number;
-  readonly withoutCarpool: number;
+  readonly withoutPacking: number;
   readonly saved: number;
   /** Saved increments as a share of what one job per unit would have billed, 0 to 1. */
   readonly savedShare: number;
@@ -28,7 +28,7 @@ export interface SavingsReport {
 }
 
 /**
- * Measures savings from recorded runs. A carpooled job's billing comes from its real duration in
+ * Measures savings from recorded runs. A packed job's billing comes from its real duration in
  * the jobs API when its record names a runner, and from setup plus recorded work otherwise. The
  * comparison bills every unit as its own job: the same setup, plus that unit's recorded time.
  */
@@ -49,7 +49,7 @@ export function measureSavings(
     .sort(([a], [b]) => b - a)
     .map(([runId, runRecords]) => {
       let actual = 0;
-      let withoutCarpool = 0;
+      let withoutPacking = 0;
       let measuredJobs = 0;
       for (const { record } of runRecords) {
         const work = record.units.reduce((sum, unit) => sum + unit.seconds, 0);
@@ -66,28 +66,28 @@ export function measureSavings(
         actual += billed;
         if (record.units.length === 1) {
           // A job that ran one unit is exactly what that unit costs on its own.
-          withoutCarpool += billed;
+          withoutPacking += billed;
         } else {
           for (const unit of record.units) {
-            withoutCarpool += billedIncrements(overheadSeconds + unit.seconds, granularitySeconds);
+            withoutPacking += billedIncrements(overheadSeconds + unit.seconds, granularitySeconds);
           }
         }
       }
-      return { runId, actual, withoutCarpool, measuredJobs, jobs: runRecords.length };
+      return { runId, actual, withoutPacking, measuredJobs, jobs: runRecords.length };
     });
   if (runs.length === 0) {
     return undefined;
   }
   const actual = runs.reduce((sum, run) => sum + run.actual, 0);
-  const withoutCarpool = runs.reduce((sum, run) => sum + run.withoutCarpool, 0);
-  const saved = withoutCarpool - actual;
+  const withoutPacking = runs.reduce((sum, run) => sum + run.withoutPacking, 0);
+  const saved = withoutPacking - actual;
   const savedPerRun = saved / runs.length;
   return {
     runs,
     actual,
-    withoutCarpool,
+    withoutPacking,
     saved,
-    savedShare: withoutCarpool > 0 ? saved / withoutCarpool : 0,
+    savedShare: withoutPacking > 0 ? saved / withoutPacking : 0,
     savedPerRun,
     ...(runsLast30Days !== undefined
       ? { runsLast30Days, projectedMonthly: savedPerRun * runsLast30Days }
@@ -111,16 +111,16 @@ export function savingsHeadline(
     pricePerIncrement > 0
       ? `, about $${(increments * pricePerIncrement).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
       : '';
-  if (!report || report.withoutCarpool === 0) {
-    return `## 🚗 Carpool expects to save ${plural(Math.round(expected.saved), unit)} per run (${Math.round(expected.share * 100)}%)\n\nMeasured savings appear here once runs have recorded their timings.\n`;
+  if (!report || report.withoutPacking === 0) {
+    return `## 📦 Actions Packed expects to save ${plural(Math.round(expected.saved), unit)} per run (${Math.round(expected.share * 100)}%)\n\nMeasured savings appear here once runs have recorded their timings.\n`;
   }
   if (report.saved <= 0) {
-    return `## 🚗 Carpool has not saved billed minutes yet\n\nThe last ${plural(report.runs.length, 'run')} billed ${plural(report.actual, plainUnit)}, the same as one job per unit would have. That is expected while history builds up, after which this plan expects to save ${plural(Math.round(expected.saved), unit)} per run (${Math.round(expected.share * 100)}%).\n`;
+    return `## 📦 Actions Packed has not saved billed minutes yet\n\nThe last ${plural(report.runs.length, 'run')} billed ${plural(report.actual, plainUnit)}, the same as one job per unit would have. That is expected while history builds up, after which this plan expects to save ${plural(Math.round(expected.saved), unit)} per run (${Math.round(expected.share * 100)}%).\n`;
   }
   const lines = [
-    `## 🚗 Carpool saved ${plural(report.saved, unit)} over the last ${plural(report.runs.length, 'run')} (${Math.round(report.savedShare * 100)}%)`,
+    `## 📦 Actions Packed saved ${plural(report.saved, unit)} over the last ${plural(report.runs.length, 'run')} (${Math.round(report.savedShare * 100)}%)`,
     '',
-    `Those runs billed ${plural(report.actual, plainUnit)}; one job per unit would have billed ${report.withoutCarpool.toLocaleString('en-US')}.`,
+    `Those runs billed ${plural(report.actual, plainUnit)}; one job per unit would have billed ${report.withoutPacking.toLocaleString('en-US')}.`,
   ];
   if (report.projectedMonthly !== undefined && report.runsLast30Days !== undefined) {
     const monthly = Math.round(report.projectedMonthly);

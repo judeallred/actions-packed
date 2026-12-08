@@ -66,7 +66,7 @@ describe('unitsFromScripts', () => {
 
 describe('resolveUnits', () => {
   it('merges the list with package.json discovery, then applies exclusions', async () => {
-    const directory = await mkdtemp(join(tmpdir(), 'carpool-test-'));
+    const directory = await mkdtemp(join(tmpdir(), 'actions-packed-test-'));
     const file = join(directory, 'package.json');
     await writeFile(
       file,
@@ -83,7 +83,7 @@ describe('resolveUnits', () => {
   });
 
   it('rejects an unsafe discovered name', async () => {
-    const directory = await mkdtemp(join(tmpdir(), 'carpool-test-'));
+    const directory = await mkdtemp(join(tmpdir(), 'actions-packed-test-'));
     const file = join(directory, 'package.json');
     await writeFile(file, JSON.stringify({ scripts: { 'it:$(id)': '' } }));
     await expect(

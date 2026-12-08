@@ -76,4 +76,4 @@ export:
 sync:
     remote: "git+ssh://git@github.com/judeallred/actions-packed.git"
 
-# remote: "git+ssh://git@github.com/judeallred/carpool-action.git"
+# remote: "git+ssh://git@github.com/judeallred/actions-packed.git"

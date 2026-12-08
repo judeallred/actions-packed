@@ -19,7 +19,7 @@ for (const { entry, out } of entries) {
     legalComments: 'eof',
     // Some transitive dependencies are CommonJS and call require() at runtime.
     banner: {
-      js: "import { createRequire as __carpoolCreateRequire } from 'node:module'; const require = __carpoolCreateRequire(import.meta.url);",
+      js: "import { createRequire as __packedCreateRequire } from 'node:module'; const require = __packedCreateRequire(import.meta.url);",
     },
     logLevel: 'info',
   });

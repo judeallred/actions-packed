@@ -1,4 +1,4 @@
-import { createRequire as __carpoolCreateRequire } from 'node:module'; const require = __carpoolCreateRequire(import.meta.url);
+import { createRequire as __packedCreateRequire } from 'node:module'; const require = __packedCreateRequire(import.meta.url);
 var __create = Object.create;
 var __defProp = Object.defineProperty;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
@@ -103724,7 +103724,7 @@ function describeError(error2) {
 }
 
 // src/naming.ts
-var ARTIFACT_PREFIX = "carpool-timings";
+var ARTIFACT_PREFIX = "actions-packed-timings";
 function sanitize(value) {
   const cleaned = value.replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "");
   return cleaned.length > 0 ? cleaned : "default";
@@ -103824,7 +103824,7 @@ async function runUnits(options, deps) {
     const started = deps.now();
     let code;
     try {
-      code = await deps.execute(command, { CARPOOL_UNIT: unit });
+      code = await deps.execute(command, { ACTIONS_PACKED_UNIT: unit });
     } finally {
       deps.endGroup();
     }
@@ -103850,7 +103850,7 @@ function driftWarning(input) {
   }
   return `This group ran about ${Math.round(actual)} s against a plan of ${Math.round(input.plannedSeconds)} s, so it bills ${billed} increments instead of ${planned}. The next plan uses these timings and re-packs.`;
 }
-function carpoolLine(result, billing) {
+function packedLine(result, billing) {
   if (result.timings.length < 2) {
     return void 0;
   }
@@ -103861,12 +103861,12 @@ function carpoolLine(result, billing) {
     0
   );
   const unit = g === 60 ? "minute" : "increment";
-  return `\u{1F697} Together these ${result.timings.length} units bill about ${together} ${unit}${together === 1 ? "" : "s"}; run alone they would bill ${alone}.`;
+  return `\u{1F4E6} Together these ${result.timings.length} units bill about ${together} ${unit}${together === 1 ? "" : "s"}; run alone they would bill ${alone}.`;
 }
 function runSummary(result, label, billing) {
-  const line = billing ? carpoolLine(result, billing) : void 0;
+  const line = billing ? packedLine(result, billing) : void 0;
   const lines = [
-    `## Carpool group ${label}`,
+    `## Packed group ${label}`,
     "",
     "| Unit | Time | Result |",
     "| --- | --- | --- |",
@@ -103912,7 +103912,7 @@ async function main() {
     }
   );
   for (const name of result.failed) {
-    error(`${name} failed`, { title: "Carpool unit failed" });
+    error(`${name} failed`, { title: "Actions Packed unit failed" });
   }
   const warning2 = driftWarning({
     totalSeconds: result.totalSeconds,
@@ -103921,7 +103921,7 @@ async function main() {
     granularitySeconds: numberInput("granularity-seconds", 60, 1)
   });
   if (warning2) {
-    warning(warning2, { title: "Carpool group ran long" });
+    warning(warning2, { title: "Actions Packed group ran long" });
   }
   if (booleanInput("upload-timings", true)) {
     const runner = process.env.RUNNER_NAME;
@@ -103932,7 +103932,7 @@ async function main() {
       units: result.timings,
       ...runner ? { runner } : {}
     };
-    const directory = await mkdtemp(join4(tmpdir(), "carpool-"));
+    const directory = await mkdtemp(join4(tmpdir(), "actions-packed-"));
     const file = join4(directory, "timings.json");
     await writeFile2(file, `${JSON.stringify(record, null, 2)}
 `);
@@ -103943,7 +103943,7 @@ async function main() {
       });
     } catch (error2) {
       warning(`Could not upload timings: ${describeError(error2)}`, {
-        title: "Carpool timings"
+        title: "Actions Packed timings"
       });
     }
   }

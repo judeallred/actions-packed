@@ -72,7 +72,7 @@ export function githubHistoryClient(token: string, repository: Repository): Hist
     },
 
     async readArtifact(runId, artifactId) {
-      const directory = await mkdtemp(join(tmpdir(), 'carpool-'));
+      const directory = await mkdtemp(join(tmpdir(), 'actions-packed-'));
       try {
         const { downloadPath } = await artifacts.downloadArtifact(artifactId, {
           path: directory,

@@ -1,24 +1,41 @@
 # Actions Packed
 
-[![CI](https://github.com/judeallred/carpool-action/actions/workflows/ci.yml/badge.svg)](https://github.com/judeallred/carpool-action/actions/workflows/ci.yml)
-[![Self-test](https://github.com/judeallred/carpool-action/actions/workflows/self-test.yml/badge.svg)](https://github.com/judeallred/carpool-action/actions/workflows/self-test.yml)
-[![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/judeallred/carpool-action/badge)](https://securityscorecards.dev/viewer/?uri=github.com/judeallred/carpool-action)
+[![CI](https://github.com/judeallred/actions-packed/actions/workflows/ci.yml/badge.svg)](https://github.com/judeallred/actions-packed/actions/workflows/ci.yml)
+[![Self-test](https://github.com/judeallred/actions-packed/actions/workflows/self-test.yml/badge.svg)](https://github.com/judeallred/actions-packed/actions/workflows/self-test.yml)
+[![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/judeallred/actions-packed/badge)](https://securityscorecards.dev/viewer/?uri=github.com/judeallred/actions-packed)
 
-We have more CI than ever. That's amazing!
+**Your GitHub Actions, packed.**
 
-Actions bill by the minute, so your 61-second jobs cost you 97% more than they need to. Got a bunch
-of 90-second jobs? Each one costs 33% more than it needs to.
+## What packing means
 
-Carpool fixes this automatically. It collects statistics on your runs and packs your CI work
-together so that each job ends closer to the minute mark, and your run as a whole finishes no slower
-than it would have.
+GitHub Actions, and most runner providers, bill every job rounded **up** to a whole minute, and
+every job spends its first stretch on setup: checkout, install, cache restore. A 61-second job bills
+two minutes, 97% more than the work needed. A 90-second job bills two minutes, 33% more. Spread a
+test suite across a matrix of short jobs and a large share of the bill pays for time nobody used.
 
-Free money. Drop-in victory. Let's carpool.
+Packing puts several short pieces of work on one runner, one after another, so they share a single
+setup and the job ends close to a minute mark instead of just past one:
+
+| Layout                 | Jobs | Each job                   | Billed            |
+| ---------------------- | ---- | -------------------------- | ----------------- |
+| One 70 s suite per job | 2    | 20 s setup + 70 s = 90 s   | 2 + 2 = **4 min** |
+| Both suites in one job | 1    | 20 s setup + 140 s = 160 s | **3 min**         |
+
+Doing that by hand works for a week. Then suites are added, removed, get faster or slower, and the
+groups drift past minute marks or quietly drop a suite. Actions Packed does it automatically: it
+learns how long each piece of work takes from your recent runs and repacks the matrix on every run,
+choosing the layout that bills the fewest minutes while finishing no later than your slowest job
+would have on its own.
+
+It is not a test splitter. Splitters balance work across a fixed number of shards so they finish
+together, which optimizes wall time and will happily produce two 90-second jobs. Actions Packed
+minimizes the billed total, accounting for rounding and per-job setup, and caps how long any group
+may run so your pull request does not wait longer.
 
 ## Quick start
 
 You need a matrix of short jobs that each run one piece of work, such as a test suite, a package,
-or a shard. Carpool calls each piece a **unit**.
+or a shard. Actions Packed calls each piece a **unit**.
 
 ### 1. Name your units
 
@@ -26,7 +43,7 @@ The easiest way is `package.json` scripts that share a prefix: `test:integration
 `test:integration:vault`, and so on each become a unit (`offer`, `vault`). New scripts are picked
 up automatically. Anything else works too; see [Units that are not npm scripts](#units-that-are-not-npm-scripts).
 
-### 2. Add a plan job and turn your matrix job into a carpool job
+### 2. Add a plan job and turn your matrix job into a packed job
 
 Copy this into your workflow and change the three marked lines:
 
@@ -36,13 +53,13 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      actions: read # Carpool reads timings from earlier runs
+      actions: read # reads timings from earlier runs
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
     steps:
       - uses: actions/checkout@v7
       - id: plan
-        uses: judeallred/carpool-action@v1
+        uses: judeallred/actions-packed@v2
         with:
           package-json: package.json # 1. where your scripts live
           script-prefix: "test:integration:" # 2. the prefix your unit scripts share
@@ -57,7 +74,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       # ...set up and install dependencies, as your job does today...
-      - uses: judeallred/carpool-action/run@v1
+      - uses: judeallred/actions-packed/run@v2
         with:
           group: ${{ matrix.group }}
           units: ${{ matrix.units }}
@@ -68,7 +85,7 @@ jobs:
 ### 3. Push, and run it twice
 
 The first run has no history, so every unit runs alone, exactly as fast as before. From the next run
-on, Carpool packs units using their real timings, and the plan job's summary leads with the billed
+on, Actions Packed packs units using their real timings, and the plan job's summary leads with the billed
 minutes it saved. Add `price-per-minute: "0.008"` (your runner's price) to the plan step to see
 money as well.
 
@@ -81,7 +98,7 @@ List them yourself, and use any command:
 
 ```yaml
 - id: plan
-  uses: judeallred/carpool-action@v1
+  uses: judeallred/actions-packed@v2
   with:
     units: |
       api
@@ -110,33 +127,17 @@ jobs:
 
 ### Pinning
 
-`@v1` follows the latest 1.x release. Pin a full commit SHA instead if you want to review every
+`@v2` follows the latest 2.x release. Pin a full commit SHA instead if you want to review every
 update, and let Dependabot propose them. If your organization allows only listed actions, see
 [Organizations that allow only listed actions](#organizations-that-allow-only-listed-actions).
 
-## Why
-
-Most CI providers bill each job rounded **up** to a whole minute, and every job pays a fixed setup
-cost (checkout, install, cache restore) before it does any work. A matrix of short jobs therefore
-pays for a lot of time nobody used:
-
-| Layout                 | Jobs | Each job                   | Billed            |
-| ---------------------- | ---- | -------------------------- | ----------------- |
-| One 70 s suite per job | 2    | 20 s setup + 70 s = 90 s   | 2 + 2 = **4 min** |
-| Both suites in one job | 1    | 20 s setup + 140 s = 160 s | **3 min**         |
-
-Test-splitting tools balance work across a fixed number of shards so they finish at the same time.
-That optimizes wall time, not the bill: they will happily produce two 90-second jobs. Carpool
-minimizes the billed total instead, accounting for rounding and per-job setup, and caps how long any
-group may run so the pull request does not wait longer.
-
 ## How it works
 
-Carpool is two actions that share a timing history:
+Actions Packed is two actions that share a timing history:
 
-1. **`judeallred/carpool-action`** (the plan action) resolves the list of units, reads how long each took in recent runs,
+1. **`judeallred/actions-packed`** (the plan action) resolves the list of units, reads how long each took in recent runs,
    packs them into groups, and outputs a matrix.
-2. **`judeallred/carpool-action/run`** runs one group's units one after another, records each unit's time,
+2. **`judeallred/actions-packed/run`** runs one group's units one after another, records each unit's time,
    and uploads the timings as a small artifact. The next plan reads them.
 
 Because timings come from real runs, the plan adapts as suites are added, removed, or get faster or
@@ -165,16 +166,16 @@ within about 7% of a planner that knows each run's timings in advance.
 ### Cold start
 
 With no history, every unit gets `default-seconds` and a wide spread, and the automatic cap is one
-default unit plus setup, so the first run carpools little or nothing. That is deliberately safe.
+default unit plus setup, so the first run packs little or nothing. That is deliberately safe.
 The plan reads the run's own branch as well as the default branch, so the next run on a pull
 request already plans from real timings. A `seed-file` gives the first run a better start.
 
 ## See what it saves you
 
-Every plan's job summary leads with the savings Carpool has actually measured in recent runs. For
+Every plan's job summary leads with the savings Actions Packed has actually measured in recent runs. For
 example:
 
-> ## 🚗 Carpool saved 106 billed minutes over the last 5 runs (31%)
+> ## 📦 Actions Packed saved 106 billed minutes over the last 5 runs (31%)
 >
 > Those runs billed 235 minutes; one job per unit would have billed 341.
 >
@@ -182,7 +183,7 @@ example:
 > month**, about $103.78.
 
 The comparison uses the same unit times and setup per job, so it measures packing, not a lucky
-fast run. Carpooled jobs are billed from their real durations in the jobs API. Set
+fast run. Packed jobs are billed from their real durations in the jobs API. Set
 `price-per-minute` to see money as well as minutes. Each run job's summary also says what its own
 group saved, and the plan outputs the figures (`saved-increments`, `saved-share`,
 `projected-monthly-saved-increments`, and more) for a pull request comment or a badge.
@@ -198,7 +199,7 @@ group saved, and the plan outputs the figures (`saved-increments`, `saved-share`
 | `script-prefix`       |                              | With `package-json`: each script starting with this prefix is a unit named by the rest of its name. |
 | `exclude`             |                              | Names or `*` globs to leave out.                                                                    |
 | `seed-file`           |                              | JSON of `{ "unit": seconds }` for units with no history.                                            |
-| `pool`                | `default`                    | Separates this carpool's timings from others in the workflow. Must match `run`.                     |
+| `pool`                | `default`                    | Separates this pool's timings from others in the workflow. Must match `run`.                        |
 | `history`             | `true`                       | Read timings from earlier runs.                                                                     |
 | `history-workflow`    | the current workflow         | Workflow file to read history from.                                                                 |
 | `history-branches`    | default and current branch   | Branches to read history from.                                                                      |
@@ -219,20 +220,20 @@ Outputs: `matrix`, `group-count`, `billed-increments` (typical run),
 
 ### `run`
 
-| Input                 | Default   | Description                                                                          |
-| --------------------- | --------- | ------------------------------------------------------------------------------------ |
-| `units`               | required  | Usually `matrix.units`.                                                              |
-| `command`             | required  | Run once per unit. `{unit}` becomes the unit name, also exported as `CARPOOL_UNIT`.  |
-| `group`               | job name  | Usually `matrix.group`. Names the timing artifact.                                   |
-| `pool`                | `default` | Must match `plan`.                                                                   |
-| `shell`               | `bash`    | `bash` (with `pipefail`) or `sh`.                                                    |
-| `working-directory`   |           | Where commands run.                                                                  |
-| `fail-fast`           | `false`   | Stop at the first failure instead of running the rest.                               |
-| `upload-timings`      | `true`    | Upload timings for future plans.                                                     |
-| `retention-days`      | `7`       | How long to keep the timing artifact.                                                |
-| `planned-seconds`     | `0`       | Usually `matrix.estimate`; enables a warning when the group bills more than planned. |
-| `overhead-seconds`    | `20`      | Same as `plan`.                                                                      |
-| `granularity-seconds` | `60`      | Same as `plan`.                                                                      |
+| Input                 | Default   | Description                                                                                |
+| --------------------- | --------- | ------------------------------------------------------------------------------------------ |
+| `units`               | required  | Usually `matrix.units`.                                                                    |
+| `command`             | required  | Run once per unit. `{unit}` becomes the unit name, also exported as `ACTIONS_PACKED_UNIT`. |
+| `group`               | job name  | Usually `matrix.group`. Names the timing artifact.                                         |
+| `pool`                | `default` | Must match `plan`.                                                                         |
+| `shell`               | `bash`    | `bash` (with `pipefail`) or `sh`.                                                          |
+| `working-directory`   |           | Where commands run.                                                                        |
+| `fail-fast`           | `false`   | Stop at the first failure instead of running the rest.                                     |
+| `upload-timings`      | `true`    | Upload timings for future plans.                                                           |
+| `retention-days`      | `7`       | How long to keep the timing artifact.                                                      |
+| `planned-seconds`     | `0`       | Usually `matrix.estimate`; enables a warning when the group bills more than planned.       |
+| `overhead-seconds`    | `20`      | Same as `plan`.                                                                            |
+| `granularity-seconds` | `60`      | Same as `plan`.                                                                            |
 
 Outputs: `failed` and `total-seconds`. A failed unit does not stop the rest by default; the job
 fails at the end with an error annotation naming every unit that failed.
@@ -243,16 +244,16 @@ fails at the end with an error annotation naming every unit that failed.
   close to reality anyway, because it is used until three jobs have been measured.
 - **`granularity-seconds`** is `60` for GitHub-hosted runners and most third-party runners. Check
   your provider.
-- **`max-group-seconds`** defaults to the slowest unit's typical time plus setup, so carpooling
+- **`max-group-seconds`** defaults to the slowest unit's typical time plus setup, so packing
   does not lengthen your slowest job in a typical run. In an unusually slow run, a packed group can
   run longer than the slowest unit alone. Raise the cap to save more at the cost of wall time;
   lower it for faster feedback.
 
 ## Organizations that allow only listed actions
 
-If your organization restricts third-party actions, a workflow that references Carpool fails with
-`startup_failure`. Ask an owner to allow `judeallred/carpool-action@*`, or vendor the actions: copy
-`action.yml`, `dist/`, `run/`, and `LICENSE` into your repository (for example under `.github/actions/carpool/`)
+If your organization restricts third-party actions, a workflow that references Actions Packed fails with
+`startup_failure`. Ask an owner to allow `judeallred/actions-packed@*`, or vendor the actions: copy
+`action.yml`, `dist/`, `run/`, and `LICENSE` into your repository (for example under `.github/actions/actions-packed/`)
 and reference them by path. Make sure your `.gitignore` does not exclude their `dist/` directories.
 
 ## Benchmark

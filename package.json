@@ -1,13 +1,13 @@
 {
-  "name": "carpool-action",
-  "version": "1.1.2",
+  "name": "actions-packed",
+  "version": "2.0.0",
   "private": true,
   "description": "Pack short CI jobs onto shared runners to cut billed minutes.",
   "license": "MIT",
   "author": "Jude Allred",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/judeallred/carpool-action.git"
+    "url": "git+https://github.com/judeallred/actions-packed.git"
   },
   "type": "module",
   "engines": {
@@ -23,7 +23,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",
-    "bench": "esbuild bench/replay.ts --bundle --platform=node --format=esm --outfile=node_modules/.cache/carpool-bench/replay.mjs --log-level=warning && node node_modules/.cache/carpool-bench/replay.mjs"
+    "bench": "esbuild bench/replay.ts --bundle --platform=node --format=esm --outfile=node_modules/.cache/actions-packed-bench/replay.mjs --log-level=warning && node node_modules/.cache/actions-packed-bench/replay.mjs"
   },
   "dependencies": {
     "@actions/artifact": "6.3.1",
