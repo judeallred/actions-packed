@@ -8,7 +8,7 @@ moves to it. Pin a full commit SHA if you want to review every update before it 
 ## Reporting a vulnerability
 
 Report vulnerabilities privately through
-[GitHub security advisories](https://github.com/judeallred/carpool-action/security/advisories/new).
+[GitHub security advisories](https://github.com/judeallred/actions-packed/security/advisories/new).
 Please do not open a public issue for a security problem.
 
 ## Design notes

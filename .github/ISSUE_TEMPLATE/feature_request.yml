@@ -1,5 +1,5 @@
 name: Feature request
-description: Suggest a way Carpool could save more or fit more workflows.
+description: Suggest a way Actions Packed could save more or fit more workflows.
 labels: [enhancement]
 body:
   - type: textarea

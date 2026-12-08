@@ -23,7 +23,7 @@ body:
     id: summary
     attributes:
       label: Plan summary or logs
-      description: The "Carpool plan" job summary, or the failing step's log.
+      description: The "Actions Packed plan" job summary, or the failing step's log.
       render: text
   - type: input
     id: version

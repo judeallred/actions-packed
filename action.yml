@@ -1,8 +1,8 @@
 name: Actions Packed
-description: Packs short CI jobs together so each ends closer to the minute mark, cutting billed minutes without slowing your run.
+description: "Your GitHub Actions, packed: short jobs share a runner so each ends near the minute mark, cutting billed minutes."
 author: Jude Allred
 branding:
-  icon: users
+  icon: package
   color: blue
 
 inputs:
@@ -27,7 +27,7 @@ inputs:
     required: false
     default: ""
   pool:
-    description: Name that separates this carpool's timings from others in the same workflow. Must match the run action's pool.
+    description: Name that separates this pool's timings from others in the same workflow. Must match the run action's pool.
     required: false
     default: default
   history:

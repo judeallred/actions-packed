@@ -1,8 +1,8 @@
 name: Actions Packed run
-description: Run one carpool group's units one after another, record their timings, and report every failure.
+description: Run one packed group's units one after another, record their timings, and report every failure.
 author: Jude Allred
 branding:
-  icon: users
+  icon: package
   color: blue
 
 inputs:
@@ -10,7 +10,7 @@ inputs:
     description: Units to run, separated by spaces, commas, or newlines. Usually matrix.units from the plan action.
     required: true
   command:
-    description: Command to run for each unit. `{unit}` is replaced with the unit name, which is also exported as CARPOOL_UNIT.
+    description: Command to run for each unit. `{unit}` is replaced with the unit name, which is also exported as ACTIONS_PACKED_UNIT.
     required: true
   group:
     description: Group identifier, usually matrix.group. Names the timing artifact.

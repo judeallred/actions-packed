@@ -1,6 +1,6 @@
 name: Release
 
-# Publishing a release tagged vX.Y.Z moves the vX tag to it, so `@v1` users get the update.
+# Publishing a release tagged vX.Y.Z moves the vX tag to it, so `@vX` users get the update.
 on:
   release:
     types: [published]

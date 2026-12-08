@@ -59,7 +59,7 @@ jobs:
           planned-seconds: ${{ matrix.estimate }}
           overhead-seconds: "5"
           retention-days: "3"
-          command: node -e "setTimeout(() => console.log('ran', process.env.CARPOOL_UNIT, '{unit}'), 1000 + Math.random() * 3000)"
+          command: node -e "setTimeout(() => console.log('ran', process.env.ACTIONS_PACKED_UNIT, '{unit}'), 1000 + Math.random() * 3000)"
 
   verify:
     needs: [plan, run]

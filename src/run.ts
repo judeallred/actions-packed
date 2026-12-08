@@ -4,7 +4,7 @@ import { assertSafeUnitName } from './units.js';
 
 export interface RunOptions {
   readonly units: readonly string[];
-  /** Command template. `{unit}` is replaced with the unit name, also exported as CARPOOL_UNIT. */
+  /** Command template. `{unit}` is replaced with the unit name, also exported as ACTIONS_PACKED_UNIT. */
   readonly command: string;
   readonly failFast: boolean;
 }
@@ -51,7 +51,7 @@ export async function runUnits(options: RunOptions, deps: RunDeps): Promise<RunR
     const started = deps.now();
     let code: number;
     try {
-      code = await deps.execute(command, { CARPOOL_UNIT: unit });
+      code = await deps.execute(command, { ACTIONS_PACKED_UNIT: unit });
     } finally {
       deps.endGroup();
     }
@@ -97,7 +97,7 @@ export interface SummaryBilling {
 }
 
 /** How this job bills compared with running each of its units as a job of its own. */
-export function carpoolLine(result: RunResult, billing: SummaryBilling): string | undefined {
+export function packedLine(result: RunResult, billing: SummaryBilling): string | undefined {
   if (result.timings.length < 2) {
     return undefined;
   }
@@ -108,13 +108,13 @@ export function carpoolLine(result: RunResult, billing: SummaryBilling): string 
     0,
   );
   const unit = g === 60 ? 'minute' : 'increment';
-  return `🚗 Together these ${result.timings.length} units bill about ${together} ${unit}${together === 1 ? '' : 's'}; run alone they would bill ${alone}.`;
+  return `📦 Together these ${result.timings.length} units bill about ${together} ${unit}${together === 1 ? '' : 's'}; run alone they would bill ${alone}.`;
 }
 
 export function runSummary(result: RunResult, label: string, billing?: SummaryBilling): string {
-  const line = billing ? carpoolLine(result, billing) : undefined;
+  const line = billing ? packedLine(result, billing) : undefined;
   const lines = [
-    `## Carpool group ${label}`,
+    `## Packed group ${label}`,
     '',
     '| Unit | Time | Result |',
     '| --- | --- | --- |',

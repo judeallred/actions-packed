@@ -7,7 +7,7 @@ function fakeDeps(durations: Record<string, number>, codes: Record<string, numbe
   const deps: RunDeps = {
     execute: async (command, env) => {
       executed.push({ command, env });
-      const unit = env.CARPOOL_UNIT ?? '';
+      const unit = env.ACTIONS_PACKED_UNIT ?? '';
       clock += (durations[unit] ?? 0) * 1000;
       return codes[unit] ?? 0;
     },
@@ -38,7 +38,7 @@ describe('runUnits', () => {
       deps,
     );
     expect(executed.map((e) => e.command)).toEqual(['test a', 'test b', 'test c']);
-    expect(executed[0]?.env).toEqual({ CARPOOL_UNIT: 'a' });
+    expect(executed[0]?.env).toEqual({ ACTIONS_PACKED_UNIT: 'a' });
     expect(result.timings).toEqual([
       { name: 'a', seconds: 10, outcome: 'success' },
       { name: 'b', seconds: 5, outcome: 'failure' },

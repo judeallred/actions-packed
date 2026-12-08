@@ -1,5 +1,5 @@
 {
-  "name": "carpool-self-test-fixture",
+  "name": "actions-packed-self-test-fixture",
   "private": true,
   "scripts": {
     "unit:alpha": "echo alpha",

@@ -48,10 +48,10 @@ oracle. Include the bench output before and after in your pull request.
 
 ## Versioning
 
-Carpool follows [Semantic Versioning](https://semver.org/). The public API is the two actions'
+Actions Packed follows [Semantic Versioning](https://semver.org/). The public API is the two actions'
 inputs, outputs, and the matrix entry shape, plus the timing artifact format that `plan` reads back.
 
-- A change that breaks a workflow that pins `@v1` needs a new major version.
+- A change that breaks a workflow that pins a major version such as `@v2` needs a new major version.
 - New inputs and outputs with backward-compatible defaults are minor versions.
 - Planner improvements that change which groups are chosen, without changing the API, are minor
   versions, because layouts are expected to change as history changes anyway.

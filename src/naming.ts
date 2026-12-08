@@ -1,6 +1,6 @@
 /** Artifact and label naming shared by the plan and run actions. */
 
-export const ARTIFACT_PREFIX = 'carpool-timings';
+export const ARTIFACT_PREFIX = 'actions-packed-timings';
 
 function sanitize(value: string): string {
   const cleaned = value.replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '');

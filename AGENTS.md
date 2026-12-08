@@ -2,13 +2,13 @@
 
 ## This project
 
-Carpool is a pair of GitHub Actions (the plan action at the root, and `run/`) that pack short CI jobs onto shared runners
+Actions Packed is a pair of GitHub Actions (the plan action at the root, and `run/`) that pack short CI jobs onto shared runners
 to cut billed minutes. Start with `README.md` for what it does and `CONTRIBUTING.md` for the layout.
 
 - `pnpm run check` runs lint, type-check, tests, and build: everything CI runs.
 - After changing `src/`, run `pnpm run build` and commit `dist` and `run/dist`; CI fails on stale bundles.
 - `src/pack.ts` is the core. Keep it pure and deterministic, and keep the randomized invariant test passing.
-- Goals and direction live in Beads: the epic is `carpool-lbr`, and its decision record explains the design.
+- Goals and direction live in Beads: the epic is `ap-lbr`, and its decision record explains the design.
 
 This project uses **bd** (beads) for issue tracking. Run `bd prime` for full workflow context.
 

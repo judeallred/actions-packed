@@ -2,6 +2,6 @@
   "database": "dolt",
   "backend": "dolt",
   "dolt_mode": "embedded",
-  "dolt_database": "carpool",
+  "dolt_database": "ap",
   "project_id": "f9b6d077-1191-4d87-9464-ef641613a242"
 }

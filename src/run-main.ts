@@ -45,7 +45,7 @@ async function main(): Promise<void> {
   );
 
   for (const name of result.failed) {
-    core.error(`${name} failed`, { title: 'Carpool unit failed' });
+    core.error(`${name} failed`, { title: 'Actions Packed unit failed' });
   }
 
   const warning = driftWarning({
@@ -55,7 +55,7 @@ async function main(): Promise<void> {
     granularitySeconds: numberInput('granularity-seconds', 60, 1),
   });
   if (warning) {
-    core.warning(warning, { title: 'Carpool group ran long' });
+    core.warning(warning, { title: 'Actions Packed group ran long' });
   }
 
   if (booleanInput('upload-timings', true)) {
@@ -67,7 +67,7 @@ async function main(): Promise<void> {
       units: result.timings,
       ...(runner ? { runner } : {}),
     };
-    const directory = await mkdtemp(join(tmpdir(), 'carpool-'));
+    const directory = await mkdtemp(join(tmpdir(), 'actions-packed-'));
     const file = join(directory, 'timings.json');
     await writeFile(file, `${JSON.stringify(record, null, 2)}\n`);
     const name = timingArtifactName(pool, group, process.env.GITHUB_RUN_ATTEMPT ?? '1');
@@ -77,7 +77,7 @@ async function main(): Promise<void> {
       });
     } catch (error) {
       core.warning(`Could not upload timings: ${describeError(error)}`, {
-        title: 'Carpool timings',
+        title: 'Actions Packed timings',
       });
     }
   }

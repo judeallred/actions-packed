@@ -74,7 +74,7 @@ describe('buildPlan', () => {
 describe('naming', () => {
   it('builds artifact names the history reader can find', () => {
     const name = timingArtifactName('integration suites', '07', '2');
-    expect(name).toBe('carpool-timings-integration-suites-07-2');
+    expect(name).toBe('actions-packed-timings-integration-suites-07-2');
     expect(name.startsWith(timingArtifactPoolPrefix('integration suites'))).toBe(true);
   });
 

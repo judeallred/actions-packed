@@ -4,37 +4,38 @@ All notable changes are recorded here. The project follows [Semantic Versioning]
 
 ## Unreleased
 
-## 1.1.2 - 2026-12-07
+## 2.0.0 - 2026-12-07
 
 ### Changed
 
-- The action is named Actions Packed on GitHub Marketplace. Workflows are unaffected: keep using
-  `judeallred/carpool-action@v1` and `judeallred/carpool-action/run@v1`.
+- The project is Actions Packed, at `judeallred/actions-packed@v2` and
+  `judeallred/actions-packed/run@v2`. GitHub redirects the old repository path, but update your
+  workflows to the new one.
+- **Breaking:** the run action exports the unit name as `ACTIONS_PACKED_UNIT`.
+- **Breaking:** timing artifacts are named `actions-packed-timings-*`. Timings recorded by 1.x are
+  not read, so the first run after upgrading plans from defaults, and the run after it from real
+  timings again.
+- Summaries, annotations, and the Marketplace listing use the new name.
 
 ## 1.1.1 - 2026-12-05
 
 ### Fixed
 
 - History scans back past recent runs that have no timings, such as a busy default branch from
-  before Carpool was adopted, until it finds the configured number of runs that do. Previously it
+  before the action was adopted, until it finds the configured number of runs that do. Previously it
   read only the latest few runs, which could leave a plan with almost no history.
 - A job that ran a single unit counts the same on both sides of the savings comparison, so a run
-  that did not carpool shows exactly zero saved rather than a phantom difference.
-- The savings headline says Carpool has not saved minutes yet, instead of showing negative minutes
+  that did not pack shows exactly zero saved rather than a phantom difference.
+- The savings headline says no minutes have been saved yet, instead of showing negative minutes
   or money, while history builds up.
 - "measured over 1 runs" reads "1 run".
 
 ## 1.1.0 - 2026-12-05
 
-### Changed
-
-- The action is named Matrix Carpool on GitHub Marketplace. Workflows are unaffected: keep using
-  `judeallred/carpool-action@v1` and `judeallred/carpool-action/run@v1`.
-
 ### Added
 
 - The plan summary leads with measured savings: billed minutes saved over recent runs against one
-  job per unit, as a share and projected over a month at the workflow's real run rate. Carpooled
+  job per unit, as a share and projected over a month at the workflow's real run rate. Packed
   jobs are billed from their real durations in the jobs API.
 - `price-per-minute` input to show savings in money.
 - `saved-increments`, `saved-increments-per-run`, `saved-share`, `projected-monthly-saved-increments`
@@ -45,9 +46,6 @@ All notable changes are recorded here. The project follows [Semantic Versioning]
 
 ### Changed
 
-- The action is named Actions Carpool, because GitHub Marketplace names cannot match an existing
-  GitHub account, and `carpool` is one. Workflows are unaffected: keep using
-  `judeallred/carpool-action@v1` and `judeallred/carpool-action/run@v1`.
 - The release workflow points the major tag at the release commit rather than the release tag.
 - `glob` under `@actions/artifact` is overridden to a patched release.
 
@@ -55,7 +53,7 @@ All notable changes are recorded here. The project follows [Semantic Versioning]
 
 First public release.
 
-### Plan action (`judeallred/carpool-action`)
+### Plan action (`judeallred/actions-packed`)
 
 - Resolves units from a list or from `package.json` scripts with a prefix, with `*` exclusions, and
   rejects any unit name that could change the meaning of a shell command.
@@ -72,7 +70,7 @@ First public release.
   slower.
 - Outputs a `strategy.matrix`, typical and expected billing, the setup time used, and a job summary.
 
-### Run action (`judeallred/carpool-action/run`)
+### Run action (`judeallred/actions-packed/run`)
 
 - Runs a group's units one after another, keeps going after a failure, and fails at the end with an
   annotation naming every failed unit.

@@ -59,7 +59,7 @@ async function main(): Promise<void> {
         concurrency: 8,
       });
       for (const warning of history.warnings) {
-        core.warning(warning, { title: 'Carpool history' });
+        core.warning(warning, { title: 'Actions Packed history' });
       }
       runs = runSamples(history.records);
       overheads = overheadSamples(history.records, history.jobs);
@@ -75,7 +75,7 @@ async function main(): Promise<void> {
       );
     } catch (error) {
       core.warning(`Planning without history: ${describeError(error)}`, {
-        title: 'Carpool history',
+        title: 'Actions Packed history',
       });
     }
   }

@@ -1,4 +1,4 @@
-import { createRequire as __carpoolCreateRequire } from 'node:module'; const require = __carpoolCreateRequire(import.meta.url);
+import { createRequire as __packedCreateRequire } from 'node:module'; const require = __packedCreateRequire(import.meta.url);
 var __create = Object.create;
 var __defProp = Object.defineProperty;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
@@ -103033,7 +103033,7 @@ function githubHistoryClient(token, repository) {
       return response.artifacts.map(({ id, name }) => ({ id, name }));
     },
     async readArtifact(runId, artifactId) {
-      const directory = await mkdtemp(join2(tmpdir(), "carpool-"));
+      const directory = await mkdtemp(join2(tmpdir(), "actions-packed-"));
       try {
         const { downloadPath } = await artifacts.downloadArtifact(artifactId, {
           path: directory,
@@ -103060,7 +103060,7 @@ function currentWorkflowFile(workflowRef) {
 }
 
 // src/naming.ts
-var ARTIFACT_PREFIX = "carpool-timings";
+var ARTIFACT_PREFIX = "actions-packed-timings";
 function sanitize(value) {
   const cleaned = value.replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "");
   return cleaned.length > 0 ? cleaned : "default";
@@ -103839,7 +103839,7 @@ function measureSavings(records, jobs, overheadSeconds, granularitySeconds, runs
   }
   const runs = [...byRun.entries()].sort(([a], [b]) => b - a).map(([runId, runRecords]) => {
     let actual2 = 0;
-    let withoutCarpool2 = 0;
+    let withoutPacking2 = 0;
     let measuredJobs = 0;
     for (const { record } of runRecords) {
       const work = record.units.reduce((sum, unit) => sum + unit.seconds, 0);
@@ -103850,28 +103850,28 @@ function measureSavings(records, jobs, overheadSeconds, granularitySeconds, runs
       }
       actual2 += billed;
       if (record.units.length === 1) {
-        withoutCarpool2 += billed;
+        withoutPacking2 += billed;
       } else {
         for (const unit of record.units) {
-          withoutCarpool2 += billedIncrements(overheadSeconds + unit.seconds, granularitySeconds);
+          withoutPacking2 += billedIncrements(overheadSeconds + unit.seconds, granularitySeconds);
         }
       }
     }
-    return { runId, actual: actual2, withoutCarpool: withoutCarpool2, measuredJobs, jobs: runRecords.length };
+    return { runId, actual: actual2, withoutPacking: withoutPacking2, measuredJobs, jobs: runRecords.length };
   });
   if (runs.length === 0) {
     return void 0;
   }
   const actual = runs.reduce((sum, run) => sum + run.actual, 0);
-  const withoutCarpool = runs.reduce((sum, run) => sum + run.withoutCarpool, 0);
-  const saved = withoutCarpool - actual;
+  const withoutPacking = runs.reduce((sum, run) => sum + run.withoutPacking, 0);
+  const saved = withoutPacking - actual;
   const savedPerRun = saved / runs.length;
   return {
     runs,
     actual,
-    withoutCarpool,
+    withoutPacking,
     saved,
-    savedShare: withoutCarpool > 0 ? saved / withoutCarpool : 0,
+    savedShare: withoutPacking > 0 ? saved / withoutPacking : 0,
     savedPerRun,
     ...runsLast30Days !== void 0 ? { runsLast30Days, projectedMonthly: savedPerRun * runsLast30Days } : {}
   };
@@ -103881,22 +103881,22 @@ function savingsHeadline(report, expected, granularitySeconds, pricePerIncrement
   const unit = granularitySeconds === 60 ? "billed minute" : "billed increment";
   const plainUnit = granularitySeconds === 60 ? "minute" : "increment";
   const money = (increments) => pricePerIncrement > 0 ? `, about $${(increments * pricePerIncrement).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : "";
-  if (!report || report.withoutCarpool === 0) {
-    return `## \u{1F697} Carpool expects to save ${plural(Math.round(expected.saved), unit)} per run (${Math.round(expected.share * 100)}%)
+  if (!report || report.withoutPacking === 0) {
+    return `## \u{1F4E6} Actions Packed expects to save ${plural(Math.round(expected.saved), unit)} per run (${Math.round(expected.share * 100)}%)
 
 Measured savings appear here once runs have recorded their timings.
 `;
   }
   if (report.saved <= 0) {
-    return `## \u{1F697} Carpool has not saved billed minutes yet
+    return `## \u{1F4E6} Actions Packed has not saved billed minutes yet
 
 The last ${plural(report.runs.length, "run")} billed ${plural(report.actual, plainUnit)}, the same as one job per unit would have. That is expected while history builds up, after which this plan expects to save ${plural(Math.round(expected.saved), unit)} per run (${Math.round(expected.share * 100)}%).
 `;
   }
   const lines = [
-    `## \u{1F697} Carpool saved ${plural(report.saved, unit)} over the last ${plural(report.runs.length, "run")} (${Math.round(report.savedShare * 100)}%)`,
+    `## \u{1F4E6} Actions Packed saved ${plural(report.saved, unit)} over the last ${plural(report.runs.length, "run")} (${Math.round(report.savedShare * 100)}%)`,
     "",
-    `Those runs billed ${plural(report.actual, plainUnit)}; one job per unit would have billed ${report.withoutCarpool.toLocaleString("en-US")}.`
+    `Those runs billed ${plural(report.actual, plainUnit)}; one job per unit would have billed ${report.withoutPacking.toLocaleString("en-US")}.`
   ];
   if (report.projectedMonthly !== void 0 && report.runsLast30Days !== void 0) {
     const monthly = Math.round(report.projectedMonthly);
@@ -104003,7 +104003,7 @@ async function main() {
         concurrency: 8
       });
       for (const warning2 of history.warnings) {
-        warning(warning2, { title: "Carpool history" });
+        warning(warning2, { title: "Actions Packed history" });
       }
       runs = runSamples(history.records);
       overheads = overheadSamples(history.records, history.jobs);
@@ -104019,7 +104019,7 @@ async function main() {
       );
     } catch (error2) {
       warning(`Planning without history: ${describeError(error2)}`, {
-        title: "Carpool history"
+        title: "Actions Packed history"
       });
     }
   }
