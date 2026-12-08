@@ -4,6 +4,13 @@ All notable changes are recorded here. The project follows [Semantic Versioning]
 
 ## Unreleased
 
+## 1.1.2 - 2026-12-07
+
+### Changed
+
+- The action is named Actions Packed on GitHub Marketplace. Workflows are unaffected: keep using
+  `judeallred/carpool-action@v1` and `judeallred/carpool-action/run@v1`.
+
 ## 1.1.1 - 2026-12-05
 
 ### Fixed
