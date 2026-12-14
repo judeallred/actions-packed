@@ -1,10 +1,7 @@
-// Bundles each sub-action into a single ESM file that the runner can execute without node_modules.
+// Bundles the action into a single ESM file that the runner can execute without node_modules.
 import { build } from 'esbuild';
 
-const entries = [
-  { entry: 'src/plan-main.ts', out: 'dist/index.mjs' },
-  { entry: 'src/run-main.ts', out: 'run/dist/index.mjs' },
-];
+const entries = [{ entry: 'src/main.ts', out: 'dist/index.mjs' }];
 
 for (const { entry, out } of entries) {
   await build({

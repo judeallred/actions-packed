@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 
 /**
- * Unit names reach a shell command through the run action's `{unit}` placeholder, so they are
+ * Unit names reach a shell command through run mode's `{unit}` placeholder, so they are
  * restricted to characters that cannot change the meaning of a command line.
  */
 const SAFE_UNIT_NAME = /^[A-Za-z0-9][A-Za-z0-9._:@/+=-]*$/;

@@ -5,6 +5,6 @@
 ## Checklist
 
 - [ ] `pnpm run check` passes (lint, type-check, tests, build).
-- [ ] `dist/` and `run/dist/` are rebuilt and committed.
+- [ ] `dist/` is rebuilt and committed.
 - [ ] Behavior changes have tests, and planner changes keep `test/bench.test.ts` passing.
 - [ ] User-facing changes are in `CHANGELOG.md` and, where relevant, the README and `action.yml` files.

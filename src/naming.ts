@@ -1,4 +1,4 @@
-/** Artifact and label naming shared by the plan and run actions. */
+/** Artifact and label naming shared by plan and run modes. */
 
 export const ARTIFACT_PREFIX = 'actions-packed-timings';
 

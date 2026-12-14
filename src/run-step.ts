@@ -19,7 +19,8 @@ function inheritedEnv(): Record<string, string> {
   );
 }
 
-async function main(): Promise<void> {
+/** Run mode: run one group's units in order, record their timings, and report every failure. */
+export async function runStep(): Promise<void> {
   const units = parseList(core.getInput('units', { required: true }));
   const command = core.getInput('command', { required: true });
   const pool = core.getInput('pool') || 'default';
@@ -99,5 +100,3 @@ async function main(): Promise<void> {
     );
   }
 }
-
-main().catch((error: unknown) => core.setFailed(describeError(error)));

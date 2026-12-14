@@ -59,7 +59,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - id: plan
-        uses: judeallred/actions-packed@v2
+        uses: judeallred/actions-packed@v3
         with:
           package-json: package.json # 1. where your scripts live
           script-prefix: "test:integration:" # 2. the prefix your unit scripts share
@@ -74,8 +74,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       # ...set up and install dependencies, as your job does today...
-      - uses: judeallred/actions-packed/run@v2
+      - uses: judeallred/actions-packed@v3
         with:
+          mode: run
           group: ${{ matrix.group }}
           units: ${{ matrix.units }}
           planned-seconds: ${{ matrix.estimate }}
@@ -98,7 +99,7 @@ List them yourself, and use any command:
 
 ```yaml
 - id: plan
-  uses: judeallred/actions-packed@v2
+  uses: judeallred/actions-packed@v3
   with:
     units: |
       api
@@ -127,18 +128,18 @@ jobs:
 
 ### Pinning
 
-`@v2` follows the latest 2.x release. Pin a full commit SHA instead if you want to review every
+`@v3` follows the latest 3.x release. Pin a full commit SHA instead if you want to review every
 update, and let Dependabot propose them. If your organization allows only listed actions, see
 [Organizations that allow only listed actions](#organizations-that-allow-only-listed-actions).
 
 ## How it works
 
-Actions Packed is two actions that share a timing history:
+Actions Packed is one action with two modes that share a timing history:
 
-1. **`judeallred/actions-packed`** (the plan action) resolves the list of units, reads how long each took in recent runs,
-   packs them into groups, and outputs a matrix.
-2. **`judeallred/actions-packed/run`** runs one group's units one after another, records each unit's time,
-   and uploads the timings as a small artifact. The next plan reads them.
+1. **`mode: plan`** (the default) resolves the list of units, reads how long each took in recent
+   runs, packs them into groups, and outputs a matrix.
+2. **`mode: run`** runs one group's units one after another, records each unit's time, and uploads
+   the timings as a small artifact. The next plan reads them.
 
 Because timings come from real runs, the plan adapts as suites are added, removed, or get faster or
 slower.
@@ -190,50 +191,52 @@ group saved, and the plan outputs the figures (`saved-increments`, `saved-share`
 
 ## Inputs
 
-### `plan`
+Inputs for both modes:
 
-| Input                 | Default                      | Description                                                                                         |
-| --------------------- | ---------------------------- | --------------------------------------------------------------------------------------------------- |
-| `units`               |                              | Units, separated by spaces, commas, or newlines.                                                    |
-| `package-json`        |                              | A `package.json` whose scripts define units.                                                        |
-| `script-prefix`       |                              | With `package-json`: each script starting with this prefix is a unit named by the rest of its name. |
-| `exclude`             |                              | Names or `*` globs to leave out.                                                                    |
-| `seed-file`           |                              | JSON of `{ "unit": seconds }` for units with no history.                                            |
-| `pool`                | `default`                    | Separates this pool's timings from others in the workflow. Must match `run`.                        |
-| `history`             | `true`                       | Read timings from earlier runs.                                                                     |
-| `history-workflow`    | the current workflow         | Workflow file to read history from.                                                                 |
-| `history-branches`    | default and current branch   | Branches to read history from.                                                                      |
-| `history-runs`        | `5`                          | How many recent runs to read.                                                                       |
-| `token`               | `github.token`               | Needs `actions: read`.                                                                              |
-| `granularity-seconds` | `60`                         | Billing increment.                                                                                  |
-| `overhead-seconds`    | `20`                         | Setup time per job, used until three jobs have been measured.                                       |
-| `headroom-seconds`    | `0`                          | Extra seconds added to every group. The noise model makes this rarely needed.                       |
-| `max-group-seconds`   | `0` (the slowest unit alone) | Cap on a group's typical duration, setup included.                                                  |
-| `max-groups`          | `0` (no limit)               | Cap on the number of groups.                                                                        |
-| `plan-for-slow-runs`  | `false`                      | Also plan for whole runs running slow.                                                              |
-| `price-per-minute`    | `0`                          | Price of a billed minute, to show savings in money.                                                 |
-| `default-seconds`     | `90`                         | Estimate for a unit with no history or seed.                                                        |
+| Input                 | Default   | Description                                                                               |
+| --------------------- | --------- | ----------------------------------------------------------------------------------------- |
+| `mode`                | `plan`    | `plan` or `run`.                                                                          |
+| `units`               |           | Plan: units to pack. Run: required, usually `matrix.units`.                               |
+| `pool`                | `default` | Separates this pool's timings from others in the workflow. Use the same in both modes.    |
+| `granularity-seconds` | `60`      | Billing increment. Use the same in both modes.                                            |
+| `overhead-seconds`    | `20`      | Setup time per job, used until three jobs have been measured. Use the same in both modes. |
+
+### `mode: plan`
+
+| Input                | Default                      | Description                                                                                         |
+| -------------------- | ---------------------------- | --------------------------------------------------------------------------------------------------- |
+| `package-json`       |                              | A `package.json` whose scripts define units.                                                        |
+| `script-prefix`      |                              | With `package-json`: each script starting with this prefix is a unit named by the rest of its name. |
+| `exclude`            |                              | Names or `*` globs to leave out.                                                                    |
+| `seed-file`          |                              | JSON of `{ "unit": seconds }` for units with no history.                                            |
+| `history`            | `true`                       | Read timings from earlier runs.                                                                     |
+| `history-workflow`   | the current workflow         | Workflow file to read history from.                                                                 |
+| `history-branches`   | default and current branch   | Branches to read history from.                                                                      |
+| `history-runs`       | `5`                          | How many recent runs to read.                                                                       |
+| `token`              | `github.token`               | Needs `actions: read`.                                                                              |
+| `headroom-seconds`   | `0`                          | Extra seconds added to every group. The noise model makes this rarely needed.                       |
+| `max-group-seconds`  | `0` (the slowest unit alone) | Cap on a group's typical duration, setup included.                                                  |
+| `max-groups`         | `0` (no limit)               | Cap on the number of groups.                                                                        |
+| `plan-for-slow-runs` | `false`                      | Also plan for whole runs running slow.                                                              |
+| `price-per-minute`   | `0`                          | Price of a billed minute, to show savings in money.                                                 |
+| `default-seconds`    | `90`                         | Estimate for a unit with no history or seed.                                                        |
 
 Outputs: `matrix`, `group-count`, `billed-increments` (typical run),
 `expected-billed-increments`, `baseline-billed-increments`, `overhead-seconds`, `units`, and
 `units-without-history`. Each matrix entry has `group`, `name`, `units`, and `estimate`.
 
-### `run`
+### `mode: run`
 
-| Input                 | Default   | Description                                                                                |
-| --------------------- | --------- | ------------------------------------------------------------------------------------------ |
-| `units`               | required  | Usually `matrix.units`.                                                                    |
-| `command`             | required  | Run once per unit. `{unit}` becomes the unit name, also exported as `ACTIONS_PACKED_UNIT`. |
-| `group`               | job name  | Usually `matrix.group`. Names the timing artifact.                                         |
-| `pool`                | `default` | Must match `plan`.                                                                         |
-| `shell`               | `bash`    | `bash` (with `pipefail`) or `sh`.                                                          |
-| `working-directory`   |           | Where commands run.                                                                        |
-| `fail-fast`           | `false`   | Stop at the first failure instead of running the rest.                                     |
-| `upload-timings`      | `true`    | Upload timings for future plans.                                                           |
-| `retention-days`      | `7`       | How long to keep the timing artifact.                                                      |
-| `planned-seconds`     | `0`       | Usually `matrix.estimate`; enables a warning when the group bills more than planned.       |
-| `overhead-seconds`    | `20`      | Same as `plan`.                                                                            |
-| `granularity-seconds` | `60`      | Same as `plan`.                                                                            |
+| Input               | Default  | Description                                                                                |
+| ------------------- | -------- | ------------------------------------------------------------------------------------------ |
+| `command`           | required | Run once per unit. `{unit}` becomes the unit name, also exported as `ACTIONS_PACKED_UNIT`. |
+| `group`             | job name | Usually `matrix.group`. Names the timing artifact.                                         |
+| `shell`             | `bash`   | `bash` (with `pipefail`) or `sh`.                                                          |
+| `working-directory` |          | Where commands run.                                                                        |
+| `fail-fast`         | `false`  | Stop at the first failure instead of running the rest.                                     |
+| `upload-timings`    | `true`   | Upload timings for future plans.                                                           |
+| `retention-days`    | `7`      | How long to keep the timing artifact.                                                      |
+| `planned-seconds`   | `0`      | Usually `matrix.estimate`; enables a warning when the group bills more than planned.       |
 
 Outputs: `failed` and `total-seconds`. A failed unit does not stop the rest by default; the job
 fails at the end with an error annotation naming every unit that failed.
@@ -252,9 +255,10 @@ fails at the end with an error annotation naming every unit that failed.
 ## Organizations that allow only listed actions
 
 If your organization restricts third-party actions, a workflow that references Actions Packed fails with
-`startup_failure`. Ask an owner to allow `judeallred/actions-packed@*`, or vendor the actions: copy
-`action.yml`, `dist/`, `run/`, and `LICENSE` into your repository (for example under `.github/actions/actions-packed/`)
-and reference them by path. Make sure your `.gitignore` does not exclude their `dist/` directories.
+`startup_failure`. Ask an owner to allow `judeallred/actions-packed@*`; both modes are the same
+action, so that one entry covers them. Or vendor it: copy `action.yml`, `dist/`, and `LICENSE` into
+your repository (for example under `.github/actions/actions-packed/`) and reference it by path. Make
+sure your `.gitignore` does not exclude its `dist/` directory.
 
 ## Benchmark
 
@@ -266,7 +270,7 @@ from the oracle.
 
 ## Security
 
-Unit names reach a shell command, so both actions accept only names made of letters, digits, and
+Unit names reach a shell command, so both modes accept only names made of letters, digits, and
 `. _ : @ / + = -`, starting with a letter or digit. Anything else fails the plan before it runs.
 History is read-only, needs only `actions: read`, and every history failure degrades to a warning
 rather than failing your build. See [SECURITY.md](SECURITY.md).

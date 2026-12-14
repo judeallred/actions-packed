@@ -2,11 +2,11 @@
 
 ## This project
 
-Actions Packed is a pair of GitHub Actions (the plan action at the root, and `run/`) that pack short CI jobs onto shared runners
-to cut billed minutes. Start with `README.md` for what it does and `CONTRIBUTING.md` for the layout.
+Actions Packed is a GitHub Action with two modes, `plan` and `run` (`src/main.ts` dispatches), that packs short CI jobs onto
+shared runners to cut billed minutes. Start with `README.md` for what it does and `CONTRIBUTING.md` for the layout.
 
 - `pnpm run check` runs lint, type-check, tests, and build: everything CI runs.
-- After changing `src/`, run `pnpm run build` and commit `dist` and `run/dist`; CI fails on stale bundles.
+- After changing `src/`, run `pnpm run build` and commit `dist`; CI fails on stale bundles.
 - `src/pack.ts` is the core. Keep it pure and deterministic, and keep the randomized invariant test passing.
 - Goals and direction live in Beads: the epic is `ap-lbr`, and its decision record explains the design.
 

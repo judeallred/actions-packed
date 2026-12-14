@@ -4,6 +4,17 @@ All notable changes are recorded here. The project follows [Semantic Versioning]
 
 ## Unreleased
 
+## 3.0.0 - 2026-12-14
+
+### Changed
+
+- **Breaking:** Actions Packed is one action. The run action at `judeallred/actions-packed/run` is
+  gone; use `judeallred/actions-packed@v3` with `mode: run` and the same inputs. Plan mode is the
+  default, so plan steps only change the version. An organization that allows only listed actions
+  now needs a single entry, `judeallred/actions-packed@*`, because a subdirectory action needed its
+  own entry.
+- Timing artifacts and records are unchanged, so history recorded by 2.x carries over.
+
 ## 2.0.0 - 2026-12-07
 
 ### Changed
