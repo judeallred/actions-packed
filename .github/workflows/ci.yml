@@ -34,8 +34,8 @@ jobs:
       # The runner executes the committed bundles, so they must match the source.
       - name: Check the committed bundles are current
         run: |
-          if ! git diff --exit-code -- dist run/dist; then
-            echo "::error::dist or run/dist is stale. Run 'pnpm run build' and commit the result."
+          if ! git diff --exit-code -- dist; then
+            echo "::error::dist is stale. Run 'pnpm run build' and commit the result."
             exit 1
           fi
 

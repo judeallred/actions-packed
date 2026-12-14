@@ -18,20 +18,20 @@ pnpm run check   # lint, type-check, test, and build: everything CI runs
 
 ## Layout
 
-| Path                        | What it is                                                                       |
-| --------------------------- | -------------------------------------------------------------------------------- |
-| `src/pack.ts`               | The packing algorithm. Pure, deterministic, and the heart of the project.        |
-| `src/timings.ts`            | Timing records, percentiles, and estimate resolution.                            |
-| `src/history.ts`            | Reads timing records from earlier runs through a narrow client interface.        |
-| `src/units.ts`              | Unit discovery and name validation.                                              |
-| `src/plan.ts`, `src/run.ts` | Action logic, kept separate from the `*-main.ts` entry points so it is testable. |
-| `action.yml`, `dist/`       | The plan action, at the root so GitHub Marketplace lists it.                     |
-| `run/`                      | The run action: `action.yml` and its committed `dist/` bundle.                   |
-| `test/`                     | Vitest tests, including randomized invariant checks of the packer.               |
+| Path                        | What it is                                                                     |
+| --------------------------- | ------------------------------------------------------------------------------ |
+| `src/pack.ts`               | The packing algorithm. Pure, deterministic, and the heart of the project.      |
+| `src/timings.ts`            | Timing records, percentiles, and estimate resolution.                          |
+| `src/history.ts`            | Reads timing records from earlier runs through a narrow client interface.      |
+| `src/units.ts`              | Unit discovery and name validation.                                            |
+| `src/plan.ts`, `src/run.ts` | Mode logic, kept separate from the `*-step.ts` entry points so it is testable. |
+| `src/main.ts`               | The entry point. Dispatches on the `mode` input.                               |
+| `action.yml`, `dist/`       | The action and its committed bundle, one for both modes.                       |
+| `test/`                     | Vitest tests, including randomized invariant checks of the packer.             |
 
 ## Pull requests
 
-- Run `pnpm run build` and commit `dist` and `run/dist`. CI checks they match the source.
+- Run `pnpm run build` and commit `dist`. CI checks they match the source.
 - Add or update tests with every behavior change. Changes to `src/pack.ts` should keep the
   randomized invariant test passing.
 - Record user-facing changes in `CHANGELOG.md`.
@@ -48,14 +48,14 @@ oracle. Include the bench output before and after in your pull request.
 
 ## Versioning
 
-Actions Packed follows [Semantic Versioning](https://semver.org/). The public API is the two actions'
-inputs, outputs, and the matrix entry shape, plus the timing artifact format that `plan` reads back.
+Actions Packed follows [Semantic Versioning](https://semver.org/). The public API is the action's
+inputs, outputs, and the matrix entry shape, plus the timing artifact format that plan mode reads back.
 
 - A change that breaks a workflow that pins a major version such as `@v2` needs a new major version.
 - New inputs and outputs with backward-compatible defaults are minor versions.
 - Planner improvements that change which groups are chosen, without changing the API, are minor
   versions, because layouts are expected to change as history changes anyway.
-- The timing record keeps `version: 1` while changes are additive; `plan` must keep reading records
+- The timing record keeps `version: 1` while changes are additive; plan mode must keep reading records
   written by every release of the current major version.
 
 ## Releasing

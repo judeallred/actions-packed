@@ -1,6 +1,6 @@
 {
   "name": "actions-packed",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "private": true,
   "description": "Pack short CI jobs onto shared runners to cut billed minutes.",
   "license": "MIT",

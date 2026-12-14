@@ -1,6 +1,6 @@
 import type { RunSample } from './model.js';
 
-/** What the run action records for one job, and what the plan action reads back as history. */
+/** What run mode records for one job, and what plan mode reads back as history. */
 export interface TimingRecord {
   readonly version: 1;
   readonly pool: string;

@@ -7,7 +7,7 @@ export interface MatrixEntry {
   /** Stable within one plan; use it to name the job and the timing artifact. */
   readonly group: string;
   readonly name: string;
-  /** Space-separated unit names, ready to pass to the run action. */
+  /** Space-separated unit names, ready to pass to run mode. */
   readonly units: string;
   /** Typical job duration in seconds, setup included. */
   readonly estimate: number;

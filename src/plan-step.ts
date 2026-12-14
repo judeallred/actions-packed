@@ -16,7 +16,8 @@ import {
 } from './timings.js';
 import { parseList, resolveUnits } from './units.js';
 
-async function main(): Promise<void> {
+/** Plan mode: resolve units, read history, pack them, and output a matrix. */
+export async function planStep(): Promise<void> {
   const units = await resolveUnits({
     units: core.getInput('units'),
     packageJson: core.getInput('package-json'),
@@ -139,5 +140,3 @@ async function main(): Promise<void> {
   core.info(summary);
   await core.summary.addRaw(summary).write();
 }
-
-main().catch((error: unknown) => core.setFailed(describeError(error)));
