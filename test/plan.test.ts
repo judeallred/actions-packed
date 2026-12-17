@@ -68,6 +68,19 @@ describe('buildPlan', () => {
     expect(text).toMatch(/1 units have no timing history yet.*b \(90 s, default\)/s);
     expect(text).toMatch(/fewer than 3 samples.*: a/s);
     expect(text).toMatch(/Setup per job: 20 s \(configured\)/);
+    expect(text).not.toMatch(/exclude/);
+  });
+
+  it('lists the units exclude left out and the patterns that matched nothing', () => {
+    const plan = buildPlan(['a'], [], new Map(), [], options);
+    const text = planSummary(plan, 60, {
+      excluded: ['shard:a', 'shard:b'],
+      unmatchedExcludes: ['old-unit'],
+    });
+    expect(text).toContain(
+      '2 units were left out by `exclude` and will not run in this pool: shard:a, shard:b.',
+    );
+    expect(text).toContain('These `exclude` patterns match no unit: `old-unit`.');
   });
 });
 

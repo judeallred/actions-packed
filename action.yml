@@ -7,7 +7,7 @@ branding:
 
 inputs:
   mode:
-    description: "plan packs units into a matrix from recent run timings. run runs one group of that matrix and records its timings."
+    description: "plan packs units into a matrix from recent run timings. run runs one group of that matrix and records its timings. report finds units that failed and then passed across this run's attempts."
     required: false
     default: plan
 
@@ -17,7 +17,7 @@ inputs:
     required: false
     default: ""
   pool:
-    description: Name that separates this pool's timings from others in the same workflow. Use the same value in both modes.
+    description: Name that separates this pool's timings from others in the same workflow. Use the same value in every mode.
     required: false
     default: default
   granularity-seconds:
@@ -39,7 +39,7 @@ inputs:
     required: false
     default: ""
   exclude:
-    description: Unit names or globs to leave out, separated by spaces, commas, or newlines. `*` matches any run of characters.
+    description: Unit names or globs to leave out, separated by spaces, commas, or newlines. `*` matches any run of characters, including in units added later. The plan lists what it left out and warns about a pattern that matches nothing.
     required: false
     default: ""
   seed-file:
@@ -63,7 +63,7 @@ inputs:
     required: false
     default: "5"
   token:
-    description: "Token with `actions: read`, used to read history."
+    description: "Token with `actions: read`, used to read history in plan mode and this run's timings and jobs in report mode. With group-jobs, report mode also uses `checks: read` to tell a job that hit timeout-minutes from one that was cancelled."
     required: false
     default: ${{ github.token }}
   headroom-seconds:
@@ -124,6 +124,16 @@ inputs:
     description: The plan's estimate for this group, usually matrix.estimate. Enables a warning when the group bills more than planned.
     required: false
     default: "0"
+  time-budget-seconds:
+    description: Seconds the group may spend running units, counted from the first unit's start, at most 2147483. When it runs out, the running unit and every process it started are stopped and it fails, the rest are skipped (as is a unit with under a second left to start in), and the step reports and uploads timings as usual. Set it under the job's timeout-minutes so a slow group fails with a report instead of being killed. 0 means no budget.
+    required: false
+    default: "0"
+
+  # Report mode
+  group-jobs:
+    description: "Names or `*` globs of the packed jobs, one per line, such as `test (*)`. Job names hold spaces and commas, so each line is one pattern. When set, report mode also lists those jobs that failed or hit timeout-minutes without uploading timings. In a reusable workflow, job names start with the calling job's name and ` / `."
+    required: false
+    default: ""
 
 outputs:
   # Plan mode
@@ -146,19 +156,35 @@ outputs:
   saved-share:
     description: Measured saving as a share of what one job per unit would have billed, from 0 to 1.
   projected-monthly-saved-increments:
-    description: Measured saving per run times this workflow's runs in the last 30 days.
+    description: Measured saving per run times pool-runs-last-30-days.
+  pool-runs-last-30-days:
+    description: This workflow's runs in the last 30 days, scaled by the share of recent runs that ran this pool.
   runs-measured:
     description: How many recent runs the savings figures cover.
   units:
     description: Every unit planned, space-separated.
   units-without-history:
     description: Units planned from a seed or default estimate, space-separated.
+  excluded-units:
+    description: Units that exclude left out, space-separated.
 
   # Run mode
   failed:
-    description: Units that failed, space-separated.
+    description: Units that failed, space-separated, including one stopped by the time budget.
+  skipped:
+    description: Units that did not run because of fail-fast or the time budget, space-separated.
   total-seconds:
     description: Total time spent running units, in seconds.
+
+  # Report mode
+  flaky-units:
+    description: Units that failed on an earlier attempt of this run and passed on a later one, space-separated.
+  failed-units:
+    description: Units that failed, or were skipped by fail-fast or the time budget, on the latest attempt that recorded them, space-separated.
+  jobs-without-timings:
+    description: "JSON array of the names of packed jobs, matched by group-jobs, that failed or hit timeout-minutes without uploading timings. Without `checks: read`, every cancelled one is listed, since a timeout cannot be told from a cancellation."
+  group-jobs-matched:
+    description: How many jobs of this run, across every attempt, group-jobs matched. 0 with group-jobs set means the patterns match no job name.
 
 runs:
   using: node24

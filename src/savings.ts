@@ -23,8 +23,18 @@ export interface SavingsReport {
   readonly savedPerRun: number;
   /** Runs of this workflow in the last 30 days, when known. */
   readonly runsLast30Days?: number;
-  /** savedPerRun times runsLast30Days, when known. */
+  /** Of the recent runs history checked, how many ran this pool, when known. */
+  readonly poolRuns?: PoolRuns;
+  /** runsLast30Days scaled by the share of recent runs that ran this pool, when known. */
+  readonly poolRunsLast30Days?: number;
+  /** savedPerRun times poolRunsLast30Days, when known. */
   readonly projectedMonthly?: number;
+}
+
+/** How many of the recent runs history checked had this pool's timings. */
+export interface PoolRuns {
+  readonly scanned: number;
+  readonly withTimings: number;
 }
 
 /**
@@ -38,6 +48,7 @@ export function measureSavings(
   overheadSeconds: number,
   granularitySeconds: number,
   runsLast30Days?: number,
+  poolRuns?: PoolRuns,
 ): SavingsReport | undefined {
   const byRun = new Map<number, RunRecord[]>();
   for (const record of records) {
@@ -89,9 +100,23 @@ export function measureSavings(
     saved,
     savedShare: withoutPacking > 0 ? saved / withoutPacking : 0,
     savedPerRun,
-    ...(runsLast30Days !== undefined
-      ? { runsLast30Days, projectedMonthly: savedPerRun * runsLast30Days }
-      : {}),
+    ...(runsLast30Days !== undefined ? projection(savedPerRun, runsLast30Days, poolRuns) : {}),
+  };
+}
+
+/**
+ * Scales the workflow's run count to the runs that ran this pool: a run can skip the pool's jobs
+ * behind an `if:`, be cancelled before they start, or fail before them.
+ */
+function projection(savedPerRun: number, runsLast30Days: number, poolRuns: PoolRuns | undefined) {
+  const share =
+    poolRuns && poolRuns.scanned > 0 ? Math.min(1, poolRuns.withTimings / poolRuns.scanned) : 1;
+  const poolRunsLast30Days = Math.round(runsLast30Days * share);
+  return {
+    runsLast30Days,
+    ...(poolRuns && poolRuns.scanned > 0 ? { poolRuns } : {}),
+    poolRunsLast30Days,
+    projectedMonthly: savedPerRun * poolRunsLast30Days,
   };
 }
 
@@ -124,9 +149,16 @@ export function savingsHeadline(
   ];
   if (report.projectedMonthly !== undefined && report.runsLast30Days !== undefined) {
     const monthly = Math.round(report.projectedMonthly);
+    const pool = report.poolRuns;
+    const runs = plural(report.runsLast30Days, 'run');
+    const pace = !pool
+      ? `${runs} in the last 30 days`
+      : pool.withTimings < pool.scanned
+        ? `${runs} in the last 30 days, about ${(report.poolRunsLast30Days ?? 0).toLocaleString('en-US')} of which ran this pool: ${pool.withTimings} of the last ${pool.scanned} checked did`
+        : `${runs} in the last 30 days; ${pool.scanned === 1 ? 'the last run checked' : `all of the last ${pool.scanned} checked`} ran this pool`;
     lines.push(
       '',
-      `At this workflow's pace (${plural(report.runsLast30Days, 'run')} in the last 30 days), that is about **${plural(monthly, unit)} a month**${money(monthly)}.`,
+      `At this workflow's pace (${pace}), that is about **${plural(monthly, unit)} a month**${money(monthly)}.`,
     );
   } else if (pricePerIncrement > 0) {
     lines.push('', `That is about $${(report.saved * pricePerIncrement).toFixed(2)} so far.`);

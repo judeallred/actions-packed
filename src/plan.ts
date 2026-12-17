@@ -74,8 +74,17 @@ export function buildPlan(
 
 const percent = (logSigma: number) => `±${Math.round((Math.exp(logSigma) - 1) * 100)}%`;
 
+export interface Exclusions {
+  readonly excluded: readonly string[];
+  readonly unmatchedExcludes: readonly string[];
+}
+
 /** A Markdown report for the job summary. */
-export function planSummary(plan: Plan, granularitySeconds: number): string {
+export function planSummary(
+  plan: Plan,
+  granularitySeconds: number,
+  exclusions: Exclusions = { excluded: [], unmatchedExcludes: [] },
+): string {
   const { result, model } = plan;
   const unit = granularitySeconds === 60 ? 'min' : `× ${granularitySeconds} s`;
   const saved = result.baselineExpectedIncrements - result.expectedIncrements;
@@ -105,6 +114,18 @@ export function planSummary(plan: Plan, granularitySeconds: number): string {
     lines.push(
       '',
       `${thin.length} units have fewer than 3 samples, so their spread leans on the default: ${thin.map((u) => u.name).join(', ')}.`,
+    );
+  }
+  if (exclusions.excluded.length > 0) {
+    lines.push(
+      '',
+      `${exclusions.excluded.length === 1 ? '1 unit was' : `${exclusions.excluded.length} units were`} left out by \`exclude\` and will not run in this pool: ${exclusions.excluded.join(', ')}.`,
+    );
+  }
+  if (exclusions.unmatchedExcludes.length > 0) {
+    lines.push(
+      '',
+      `These \`exclude\` patterns match no unit: ${exclusions.unmatchedExcludes.map((p) => `\`${p}\``).join(', ')}.`,
     );
   }
   return `${lines.join('\n')}\n`;

@@ -4,14 +4,18 @@ import { join } from 'node:path';
 import { DefaultArtifactClient } from '@actions/artifact';
 import { getOctokit } from '@actions/github';
 import type { HistoryClient } from './history.js';
+import type { ReportClient } from './report.js';
 
 export interface Repository {
   readonly owner: string;
   readonly repo: string;
 }
 
-/** History backed by the GitHub REST API and the artifact service. Needs `actions: read`. */
-export function githubHistoryClient(token: string, repository: Repository): HistoryClient {
+/** History and reports backed by the GitHub REST API and the artifact service. Needs `actions: read`. */
+export function githubHistoryClient(
+  token: string,
+  repository: Repository,
+): HistoryClient & ReportClient {
   const octokit = getOctokit(token);
   const artifacts = new DefaultArtifactClient();
   const findBy = (workflowRunId: number) => ({
@@ -63,6 +67,35 @@ export function githubHistoryClient(token: string, repository: Repository): Hist
               },
             ]
           : [],
+      );
+    },
+
+    async listAttemptJobs(runId, attempt) {
+      const jobs = await octokit.paginate(octokit.rest.actions.listJobsForWorkflowRunAttempt, {
+        ...repository,
+        run_id: runId,
+        attempt_number: attempt,
+        per_page: 100,
+      });
+      return jobs.map((job) => ({
+        id: job.id,
+        name: job.name,
+        url: job.html_url ?? '',
+        attempt: job.run_attempt ?? attempt,
+        ...(job.runner_name ? { runner: job.runner_name } : {}),
+        status: job.status,
+        conclusion: job.conclusion,
+      }));
+    },
+
+    async jobTimedOut(jobId) {
+      const annotations = await octokit.paginate(octokit.rest.checks.listAnnotations, {
+        ...repository,
+        check_run_id: jobId,
+        per_page: 100,
+      });
+      return annotations.some((annotation) =>
+        /exceeded the maximum execution time/i.test(annotation.message ?? ''),
       );
     },
 

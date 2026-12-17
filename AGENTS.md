@@ -2,7 +2,7 @@
 
 ## This project
 
-Actions Packed is a GitHub Action with two modes, `plan` and `run` (`src/main.ts` dispatches), that packs short CI jobs onto
+Actions Packed is a GitHub Action with three modes, `plan`, `run`, and `report` (`src/main.ts` dispatches), that packs short CI jobs onto
 shared runners to cut billed minutes. Start with `README.md` for what it does and `CONTRIBUTING.md` for the layout.
 
 - `pnpm run check` runs lint, type-check, tests, and build: everything CI runs.

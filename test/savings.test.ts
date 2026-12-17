@@ -57,6 +57,34 @@ describe('measureSavings', () => {
     expect(report?.projectedMonthly).toBe(300);
   });
 
+  it('scales the projection to the share of recent runs that ran the pool', () => {
+    const report = measureSavings(
+      [record(1, [70, 70]), record(2, [70, 70])],
+      new Map(),
+      20,
+      60,
+      300,
+      { scanned: 20, withTimings: 15 },
+    );
+    expect(report?.poolRunsLast30Days).toBe(225);
+    expect(report?.projectedMonthly).toBe(225);
+    const text = savingsHeadline(report, { saved: 0, share: 0 }, 60, 0);
+    expect(text).toContain(
+      "At this workflow's pace (300 runs in the last 30 days, about 225 of which ran this pool: 15 of the last 20 checked did), that is about **225 billed minutes a month**.",
+    );
+  });
+
+  it('says so when every run checked ran the pool', () => {
+    const report = measureSavings([record(1, [70, 70])], new Map(), 20, 60, 300, {
+      scanned: 20,
+      withTimings: 20,
+    });
+    expect(report?.projectedMonthly).toBe(300);
+    expect(savingsHeadline(report, { saved: 0, share: 0 }, 60, 0)).toContain(
+      '(300 runs in the last 30 days; all of the last 20 checked ran this pool)',
+    );
+  });
+
   it('returns nothing without records', () => {
     expect(measureSavings([], new Map(), 20, 60)).toBeUndefined();
   });
@@ -93,6 +121,7 @@ describe('packedLine', () => {
         failed: [],
         skipped: [],
         totalSeconds: 140,
+        outOfTime: false,
       },
       { overheadSeconds: 20, granularitySeconds: 60 },
     );
@@ -109,6 +138,7 @@ describe('packedLine', () => {
           failed: [],
           skipped: [],
           totalSeconds: 70,
+          outOfTime: false,
         },
         { overheadSeconds: 20, granularitySeconds: 60 },
       ),

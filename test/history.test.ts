@@ -119,6 +119,43 @@ describe('loadHistory', () => {
   });
 });
 
+describe('loadHistory measuring how many runs ran the pool', () => {
+  it('counts recent runs with and without timings, ignoring runs from before the pool existed', async () => {
+    // Runs 100 to 129, newest first. Every third run skipped the pool, and runs before 110 are
+    // from before it was adopted.
+    const ids = Array.from({ length: 30 }, (_, i) => 129 - i);
+    const result = await loadHistory(
+      fakeClient({
+        listRuns: async () => ids.map((id) => ({ id, createdAt: id })),
+        listArtifacts: async (runId) =>
+          runId >= 110 && runId % 3 !== 0
+            ? [{ id: runId * 10, name: 'actions-packed-timings-default-1-1' }]
+            : [],
+      }),
+      { ...options, runs: 3, excludeRunId: 0, concurrency: 8 },
+    );
+    expect(result.runsRead).toBe(3);
+    // The scan goes past the 3 runs wanted, in batches of 8, until it has checked at least 20:
+    // 129 down to 106. Runs 106 to 109 predate the pool, so 20 count, and 13 of them had timings.
+    expect(result.poolRuns).toEqual({ scanned: 20, withTimings: 13 });
+  });
+
+  it('leaves out runs whose artifacts could not be listed', async () => {
+    const result = await loadHistory(
+      fakeClient({
+        listArtifacts: async (runId) => {
+          if (runId === 20) {
+            throw new Error('rate limited');
+          }
+          return [{ id: runId * 10, name: 'actions-packed-timings-default-1-1' }];
+        },
+      }),
+      options,
+    );
+    expect(result.poolRuns).toEqual({ scanned: 1, withTimings: 1 });
+  });
+});
+
 describe('loadHistory on a busy default branch', () => {
   it('looks past recent runs without timings to find runs that have them', async () => {
     // main has 40 newer runs from before adoption; only the feature branch has timings.

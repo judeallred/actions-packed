@@ -11,12 +11,27 @@ export interface TimingRecord {
    * job spends outside its units. Absent in records written before it was added.
    */
   readonly runner?: string;
+  /** The run attempt that wrote the record, from GITHUB_RUN_ATTEMPT. Absent before 3.1. */
+  readonly attempt?: number;
+  /** The workflow job's ID (its key under `jobs:`), from GITHUB_JOB. Absent before 3.1. */
+  readonly job?: string;
+  /**
+   * Units of the group that did not run, because of fail-fast or the time budget. Absent when
+   * every unit ran, and before 3.1.
+   */
+  readonly skipped?: readonly string[];
 }
 
 export interface UnitTiming {
   readonly name: string;
   readonly seconds: number;
+  /**
+   * Only ever `success` or `failure`: plan mode in every 3.x release rejects a record with any
+   * other outcome, so a unit stopped by the time budget is a `failure` with `timedOut` set.
+   */
   readonly outcome: 'success' | 'failure';
+  /** Set when run mode stopped the unit because the time budget ran out. Absent otherwise. */
+  readonly timedOut?: true;
 }
 
 /** A timing record together with the run it came from. */
@@ -35,8 +50,19 @@ function isUnitTiming(value: unknown): value is UnitTiming {
     typeof candidate.seconds === 'number' &&
     Number.isFinite(candidate.seconds) &&
     candidate.seconds >= 0 &&
-    (candidate.outcome === 'success' || candidate.outcome === 'failure')
+    (candidate.outcome === 'success' || candidate.outcome === 'failure') &&
+    (candidate.timedOut === undefined || typeof candidate.timedOut === 'boolean')
   );
+}
+
+/** A unit with only the fields this release knows, so unknown fields from later releases drop. */
+function unitTiming(unit: UnitTiming): UnitTiming {
+  return {
+    name: unit.name,
+    seconds: unit.seconds,
+    outcome: unit.outcome,
+    ...(unit.timedOut === true ? { timedOut: true } : {}),
+  };
 }
 
 /** Parses a record from an artifact. Anything malformed is rejected rather than half-read. */
@@ -58,12 +84,32 @@ export function parseTimingRecord(text: string): TimingRecord {
   if (record.runner !== undefined && typeof record.runner !== 'string') {
     throw new Error('Timing record has a malformed runner');
   }
+  if (
+    record.attempt !== undefined &&
+    !(typeof record.attempt === 'number' && Number.isInteger(record.attempt) && record.attempt >= 1)
+  ) {
+    throw new Error('Timing record has a malformed attempt');
+  }
+  if (record.job !== undefined && typeof record.job !== 'string') {
+    throw new Error('Timing record has a malformed job');
+  }
+  if (
+    record.skipped !== undefined &&
+    !(Array.isArray(record.skipped) && record.skipped.every((name) => typeof name === 'string'))
+  ) {
+    throw new Error('Timing record has malformed skipped units');
+  }
   return {
     version: 1,
     pool: record.pool,
     group: record.group,
-    units: record.units,
+    units: record.units.map(unitTiming),
     ...(typeof record.runner === 'string' ? { runner: record.runner } : {}),
+    ...(typeof record.attempt === 'number' ? { attempt: record.attempt } : {}),
+    ...(typeof record.job === 'string' ? { job: record.job } : {}),
+    ...(Array.isArray(record.skipped) && record.skipped.length > 0
+      ? { skipped: record.skipped as string[] }
+      : {}),
   };
 }
 
