@@ -4,6 +4,8 @@ All notable changes are recorded here. The project follows [Semantic Versioning]
 
 ## Unreleased
 
+## 3.1.0 - 2026-12-17
+
 ### Added
 
 - `mode: report` reads the timings every attempt of the current run uploaded and outputs
