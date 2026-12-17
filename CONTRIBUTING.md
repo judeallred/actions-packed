@@ -18,16 +18,17 @@ pnpm run check   # lint, type-check, test, and build: everything CI runs
 
 ## Layout
 
-| Path                        | What it is                                                                     |
-| --------------------------- | ------------------------------------------------------------------------------ |
-| `src/pack.ts`               | The packing algorithm. Pure, deterministic, and the heart of the project.      |
-| `src/timings.ts`            | Timing records, percentiles, and estimate resolution.                          |
-| `src/history.ts`            | Reads timing records from earlier runs through a narrow client interface.      |
-| `src/units.ts`              | Unit discovery and name validation.                                            |
-| `src/plan.ts`, `src/run.ts` | Mode logic, kept separate from the `*-step.ts` entry points so it is testable. |
-| `src/main.ts`               | The entry point. Dispatches on the `mode` input.                               |
-| `action.yml`, `dist/`       | The action and its committed bundle, one for both modes.                       |
-| `test/`                     | Vitest tests, including randomized invariant checks of the packer.             |
+| Path                                         | What it is                                                                      |
+| -------------------------------------------- | ------------------------------------------------------------------------------- |
+| `src/pack.ts`                                | The packing algorithm. Pure, deterministic, and the heart of the project.       |
+| `src/timings.ts`                             | Timing records, percentiles, and estimate resolution.                           |
+| `src/history.ts`                             | Reads timing records from earlier runs through a narrow client interface.       |
+| `src/units.ts`                               | Unit discovery and name validation.                                             |
+| `src/plan.ts`, `src/run.ts`, `src/report.ts` | Mode logic, kept separate from the `*-step.ts` entry points so it is testable.  |
+| `src/process.ts`                             | Runs a unit in its own process group so the time budget can stop it as a whole. |
+| `src/main.ts`                                | The entry point. Dispatches on the `mode` input.                                |
+| `action.yml`, `dist/`                        | The action and its committed bundle, one for every mode.                        |
+| `test/`                                      | Vitest tests, including randomized invariant checks of the packer.              |
 
 ## Pull requests
 
@@ -56,7 +57,10 @@ inputs, outputs, and the matrix entry shape, plus the timing artifact format tha
 - Planner improvements that change which groups are chosen, without changing the API, are minor
   versions, because layouts are expected to change as history changes anyway.
 - The timing record keeps `version: 1` while changes are additive; plan mode must keep reading records
-  written by every release of the current major version.
+  written by every release of the current major version. Older releases of the same major version
+  read newer records too, when a plan step is pinned behind its run steps, so new fields must be
+  optional and a unit's `outcome` stays `success` or `failure`: 3.0.0 rejects a record with any
+  other outcome.
 
 ## Releasing
 

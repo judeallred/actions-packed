@@ -134,12 +134,14 @@ update, and let Dependabot propose them. If your organization allows only listed
 
 ## How it works
 
-Actions Packed is one action with two modes that share a timing history:
+Actions Packed is one action with modes that share a timing history:
 
 1. **`mode: plan`** (the default) resolves the list of units, reads how long each took in recent
    runs, packs them into groups, and outputs a matrix.
 2. **`mode: run`** runs one group's units one after another, records each unit's time, and uploads
    the timings as a small artifact. The next plan reads them.
+3. **`mode: report`** (optional) reads the timings every attempt of the current run uploaded, and
+   names the units that failed and then passed on a re-run. See [Find flaky units](#find-flaky-units).
 
 Because timings come from real runs, the plan adapts as suites are added, removed, or get faster or
 slower.
@@ -180,26 +182,30 @@ example:
 >
 > Those runs billed 235 minutes; one job per unit would have billed 341.
 >
-> At this workflow's pace (612 runs in the last 30 days), that is about **12,973 billed minutes a
-> month**, about $103.78.
+> At this workflow's pace (612 runs in the last 30 days, about 551 of which ran this pool: 18 of the
+> last 20 checked did), that is about **11,680 billed minutes a month**, about $93.44.
 
 The comparison uses the same unit times and setup per job, so it measures packing, not a lucky
-fast run. Packed jobs are billed from their real durations in the jobs API. Set
+fast run. The monthly projection counts only the runs that ran this pool: a run can skip the
+pool's jobs behind an `if:`, be cancelled before they start, or fail before them. The plan
+estimates that share from the recent runs it checks for timings, at least 20 where there are that
+many, leaving out runs from before the pool's first recorded timings. Packed jobs are billed from their real durations in the jobs API. Set
 `price-per-minute` to see money as well as minutes. Each run job's summary also says what its own
 group saved, and the plan outputs the figures (`saved-increments`, `saved-share`,
-`projected-monthly-saved-increments`, and more) for a pull request comment or a badge.
+`projected-monthly-saved-increments`, `pool-runs-last-30-days`, and more) for a pull request
+comment or a badge.
 
 ## Inputs
 
-Inputs for both modes:
+Inputs for every mode:
 
-| Input                 | Default   | Description                                                                               |
-| --------------------- | --------- | ----------------------------------------------------------------------------------------- |
-| `mode`                | `plan`    | `plan` or `run`.                                                                          |
-| `units`               |           | Plan: units to pack. Run: required, usually `matrix.units`.                               |
-| `pool`                | `default` | Separates this pool's timings from others in the workflow. Use the same in both modes.    |
-| `granularity-seconds` | `60`      | Billing increment. Use the same in both modes.                                            |
-| `overhead-seconds`    | `20`      | Setup time per job, used until three jobs have been measured. Use the same in both modes. |
+| Input                 | Default   | Description                                                                                 |
+| --------------------- | --------- | ------------------------------------------------------------------------------------------- |
+| `mode`                | `plan`    | `plan`, `run`, or `report`.                                                                 |
+| `units`               |           | Plan: units to pack. Run: required, usually `matrix.units`.                                 |
+| `pool`                | `default` | Separates this pool's timings from others in the workflow. Use the same in every mode.      |
+| `granularity-seconds` | `60`      | Billing increment. Use the same in plan and run.                                            |
+| `overhead-seconds`    | `20`      | Setup time per job, used until three jobs have been measured. Use the same in plan and run. |
 
 ### `mode: plan`
 
@@ -207,7 +213,7 @@ Inputs for both modes:
 | -------------------- | ---------------------------- | --------------------------------------------------------------------------------------------------- |
 | `package-json`       |                              | A `package.json` whose scripts define units.                                                        |
 | `script-prefix`      |                              | With `package-json`: each script starting with this prefix is a unit named by the rest of its name. |
-| `exclude`            |                              | Names or `*` globs to leave out.                                                                    |
+| `exclude`            |                              | Names or `*` globs to leave out. A glob also leaves out units added later.                          |
 | `seed-file`          |                              | JSON of `{ "unit": seconds }` for units with no history.                                            |
 | `history`            | `true`                       | Read timings from earlier runs.                                                                     |
 | `history-workflow`   | the current workflow         | Workflow file to read history from.                                                                 |
@@ -222,24 +228,129 @@ Inputs for both modes:
 | `default-seconds`    | `90`                         | Estimate for a unit with no history or seed.                                                        |
 
 Outputs: `matrix`, `group-count`, `billed-increments` (typical run),
-`expected-billed-increments`, `baseline-billed-increments`, `overhead-seconds`, `units`, and
-`units-without-history`. Each matrix entry has `group`, `name`, `units`, and `estimate`.
+`expected-billed-increments`, `baseline-billed-increments`, `overhead-seconds`, `units`,
+`units-without-history`, and `excluded-units`. Each matrix entry has `group`, `name`, `units`, and
+`estimate`.
+
+`exclude` matches names when the plan runs, so a glob such as `shard:*` also leaves out a unit added
+later, such as a new `shard:c`. Nothing else runs that unit, and nothing fails. The plan summary and
+the `excluded-units` output list every unit `exclude` left out, and the plan warns about a pattern
+that matches no unit, such as one left behind by a renamed unit. Name units exactly when a new unit
+must never be left out silently.
 
 ### `mode: run`
 
-| Input               | Default  | Description                                                                                |
-| ------------------- | -------- | ------------------------------------------------------------------------------------------ |
-| `command`           | required | Run once per unit. `{unit}` becomes the unit name, also exported as `ACTIONS_PACKED_UNIT`. |
-| `group`             | job name | Usually `matrix.group`. Names the timing artifact.                                         |
-| `shell`             | `bash`   | `bash` (with `pipefail`) or `sh`.                                                          |
-| `working-directory` |          | Where commands run.                                                                        |
-| `fail-fast`         | `false`  | Stop at the first failure instead of running the rest.                                     |
-| `upload-timings`    | `true`   | Upload timings for future plans.                                                           |
-| `retention-days`    | `7`      | How long to keep the timing artifact.                                                      |
-| `planned-seconds`   | `0`      | Usually `matrix.estimate`; enables a warning when the group bills more than planned.       |
+| Input                 | Default    | Description                                                                                |
+| --------------------- | ---------- | ------------------------------------------------------------------------------------------ |
+| `command`             | required   | Run once per unit. `{unit}` becomes the unit name, also exported as `ACTIONS_PACKED_UNIT`. |
+| `group`               | job name   | Usually `matrix.group`. Names the timing artifact.                                         |
+| `shell`               | `bash`     | `bash` (with `pipefail`) or `sh`.                                                          |
+| `working-directory`   |            | Where commands run.                                                                        |
+| `fail-fast`           | `false`    | Stop at the first failure instead of running the rest.                                     |
+| `upload-timings`      | `true`     | Upload timings for future plans.                                                           |
+| `retention-days`      | `7`        | How long to keep the timing artifact.                                                      |
+| `planned-seconds`     | `0`        | Usually `matrix.estimate`; enables a warning when the group bills more than planned.       |
+| `time-budget-seconds` | `0` (none) | Seconds the group may spend running units. See [Timeouts](#timeouts-and-the-time-budget).  |
 
-Outputs: `failed` and `total-seconds`. A failed unit does not stop the rest by default; the job
-fails at the end with an error annotation naming every unit that failed.
+Outputs: `failed`, `skipped`, and `total-seconds`. A failed unit does not stop the rest by default.
+Each failure gets an error annotation as soon as the unit fails, and the job fails at the end.
+
+### `mode: report`
+
+| Input        | Default        | Description                                                               |
+| ------------ | -------------- | ------------------------------------------------------------------------- |
+| `group-jobs` |                | Names or `*` globs of the packed jobs, to list ones that left no timings. |
+| `token`      | `github.token` | Needs `actions: read`.                                                    |
+
+Outputs: `flaky-units`, `failed-units`, and `jobs-without-timings`.
+
+## Timeouts and the time budget
+
+A packed job's `timeout-minutes` covers the whole group, not each unit: setup, every unit, and the
+timing upload. When the runner kills a job for its timeout, run mode writes no summary and uploads
+no timing artifact. Units that had already failed keep their annotations, because each failure is
+annotated as it happens, but nothing names the unit that was running. GitHub reports such a job as
+`cancelled`, not `failure`.
+
+A group is planned to run about as long as the slowest unit does alone, so a unit that runs
+several times its usual length, for example while its tests wait out their own timeouts, can push
+the group past a `timeout-minutes` that the unit alone would have stayed under. Give packed jobs
+room: a `timeout-minutes` of about twice the slowest unit's usual time plus setup is a reasonable
+start.
+
+`time-budget-seconds` turns that kill into an ordinary failure report. The budget counts from the
+first unit's start. When it runs out, run mode stops the running unit, together with every process
+it started, such as a test runner's workers: SIGTERM to the unit's process group, then SIGKILL 5
+seconds later. That unit fails and is marked out of time, the units after it are skipped, and the
+step writes its annotations, summary, timing artifact, and outputs as usual before failing. Set
+the budget to the job's `timeout-minutes` less its setup time and a minute to spare for the upload:
+
+```yaml
+test:
+  timeout-minutes: 15
+  steps:
+    # ...checkout and install take about 2 minutes...
+    - uses: judeallred/actions-packed@v3
+      with:
+        mode: run
+        time-budget-seconds: 720 # 15 minutes, less 2 of setup and 1 to report
+        # ...the other run inputs...
+```
+
+A process that moves itself into a new session or process group, such as a daemon, escapes the
+stop. On Windows, the unit's process tree is stopped with `taskkill` instead.
+
+The plan does not suggest a `timeout-minutes` per group. A matrix entry's keys become part of the
+default job name, so adding one would rename existing jobs.
+
+## Find flaky units
+
+A unit that fails and then passes when the run is re-run is flaky. In a packed matrix that is hard
+to see from the job list: a job's name may not show every unit, and "Re-run all jobs" plans again,
+so the unit may land in a differently named group. Report mode reads the timings that every
+attempt of the current run uploaded and matches units by name, never by group or job:
+
+- **`flaky-units`**: units that failed on an earlier attempt and passed on a later one.
+- **`failed-units`**: units that failed on the latest attempt that ran them. After "Re-run failed
+  jobs", a unit whose group passed the first time keeps that result.
+
+The job summary tables both, with a link to the job each failure ran in, and each flaky unit gets a
+warning annotation. Run it in a final job:
+
+```yaml
+jobs:
+  # plan: ...
+  # test: ...
+  report:
+    needs: test
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read # reads this run's timings and jobs
+    steps:
+      - id: report
+        uses: judeallred/actions-packed@v3
+        with:
+          mode: report
+          group-jobs: "test *" # the packed jobs' names
+```
+
+It needs no checkout. Use the same `pool` as the plan and run steps.
+
+A job killed by its `timeout-minutes` uploads no timings, so its units are unknown. With
+`group-jobs` set, report mode also lists packed jobs, in any attempt, that ended `failure` or
+`cancelled` without a timing artifact. A job that hit its timeout ends `cancelled`, but so does
+every job of an attempt cancelled as a whole, by hand or by `concurrency`, so a `cancelled` job is
+listed only when its attempt did not end `cancelled`. Two limits follow from reading only the
+jobs API:
+
+- A job cancelled by the matrix's own `fail-fast` is listed too, as if it had timed out. Use
+  `fail-fast: false` on packed jobs, as the quick start does.
+- The current attempt has not ended while the report runs, so its cancelled jobs are always
+  listed. `if: ${{ !cancelled() }}` keeps the report from running in a cancelled run.
+
+A job is matched to its timings by runner name. On self-hosted runners, which run many jobs, a link
+can point to the attempt instead of the job.
 
 ## Tuning
 
@@ -255,7 +366,7 @@ fails at the end with an error annotation naming every unit that failed.
 ## Organizations that allow only listed actions
 
 If your organization restricts third-party actions, a workflow that references Actions Packed fails with
-`startup_failure`. Ask an owner to allow `judeallred/actions-packed@*`; both modes are the same
+`startup_failure`. Ask an owner to allow `judeallred/actions-packed@*`; every mode is the same
 action, so that one entry covers them. Or vendor it: copy `action.yml`, `dist/`, and `LICENSE` into
 your repository (for example under `.github/actions/actions-packed/`) and reference it by path. Make
 sure your `.gitignore` does not exclude its `dist/` directory.
@@ -272,8 +383,8 @@ from the oracle.
 
 Unit names reach a shell command, so both modes accept only names made of letters, digits, and
 `. _ : @ / + = -`, starting with a letter or digit. Anything else fails the plan before it runs.
-History is read-only, needs only `actions: read`, and every history failure degrades to a warning
-rather than failing your build. See [SECURITY.md](SECURITY.md).
+History and report mode are read-only, need only `actions: read`, and every failure to read them
+degrades to a warning rather than failing your build. See [SECURITY.md](SECURITY.md).
 
 ## Project direction
 

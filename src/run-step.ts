@@ -6,7 +6,8 @@ import * as core from '@actions/core';
 import { exec } from '@actions/exec';
 import { booleanInput, describeError, numberInput } from './inputs.js';
 import { timingArtifactName } from './naming.js';
-import { driftWarning, runSummary, runUnits } from './run.js';
+import { runStoppable } from './process.js';
+import { driftWarning, failureMessage, runSummary, runUnits } from './run.js';
 import type { TimingRecord } from './timings.js';
 import { parseList } from './units.js';
 
@@ -29,25 +30,36 @@ export async function runStep(): Promise<void> {
   const workingDirectory = core.getInput('working-directory') || undefined;
   const shellArgs =
     shell === 'bash' ? ['--noprofile', '--norc', '-eo', 'pipefail', '-c'] : ['-e', '-c'];
+  const budgetSeconds = numberInput('time-budget-seconds', 0);
 
   const result = await runUnits(
-    { units, command, failFast: booleanInput('fail-fast', false) },
+    { units, command, failFast: booleanInput('fail-fast', false), budgetSeconds },
     {
-      execute: (line, env) =>
-        exec(shell, [...shellArgs, line], {
-          ignoreReturnCode: true,
+      execute: async (line, env, timeLimitMs) => {
+        const options = {
           env: { ...inheritedEnv(), ...env },
           ...(workingDirectory ? { cwd: workingDirectory } : {}),
-        }),
+        };
+        if (timeLimitMs === undefined) {
+          const code = await exec(shell, [...shellArgs, line], {
+            ...options,
+            ignoreReturnCode: true,
+          });
+          return { code, stopped: false };
+        }
+        // With a budget, the unit runs in its own process group so it can be stopped as a whole.
+        core.info(`[command]${shell} ${[...shellArgs, line].join(' ')}`);
+        return runStoppable(shell, [...shellArgs, line], { ...options, timeoutMs: timeLimitMs });
+      },
       now: () => performance.now(),
       startGroup: (name) => core.startGroup(name),
       endGroup: () => core.endGroup(),
+      unitFailed: (timing) =>
+        core.error(failureMessage(timing, budgetSeconds), {
+          title: timing.timedOut ? 'Actions Packed unit out of time' : 'Actions Packed unit failed',
+        }),
     },
   );
-
-  for (const name of result.failed) {
-    core.error(`${name} failed`, { title: 'Actions Packed unit failed' });
-  }
 
   const warning = driftWarning({
     totalSeconds: result.totalSeconds,
@@ -61,12 +73,16 @@ export async function runStep(): Promise<void> {
 
   if (booleanInput('upload-timings', true)) {
     const runner = process.env.RUNNER_NAME;
+    const attempt = Number(process.env.GITHUB_RUN_ATTEMPT);
+    const job = process.env.GITHUB_JOB;
     const record: TimingRecord = {
       version: 1,
       pool,
       group,
       units: result.timings,
       ...(runner ? { runner } : {}),
+      ...(Number.isInteger(attempt) && attempt >= 1 ? { attempt } : {}),
+      ...(job ? { job } : {}),
     };
     const directory = await mkdtemp(join(tmpdir(), 'actions-packed-'));
     const file = join(directory, 'timings.json');
@@ -84,6 +100,7 @@ export async function runStep(): Promise<void> {
   }
 
   core.setOutput('failed', result.failed.join(' '));
+  core.setOutput('skipped', result.skipped.join(' '));
   core.setOutput('total-seconds', result.totalSeconds);
   await core.summary
     .addRaw(
@@ -94,7 +111,15 @@ export async function runStep(): Promise<void> {
     )
     .write();
 
-  if (result.failed.length > 0) {
+  if (result.outOfTime) {
+    const parts = [
+      ...(result.failed.length > 0 ? [`failed: ${result.failed.join(', ')}`] : []),
+      ...(result.skipped.length > 0 ? [`skipped: ${result.skipped.join(', ')}`] : []),
+    ];
+    core.setFailed(
+      `The time budget of ${budgetSeconds} s ran out before every unit finished (${parts.join('; ')}).`,
+    );
+  } else if (result.failed.length > 0) {
     core.setFailed(
       `${result.failed.length} of ${units.length} units failed: ${result.failed.join(', ')}`,
     );

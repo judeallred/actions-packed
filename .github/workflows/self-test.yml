@@ -1,7 +1,8 @@
 name: Self-test
 
-# Runs the actions from this checkout end to end: plan a matrix, run each group, then check the
-# results. Runs on main read the timings earlier runs uploaded, which exercises history.
+# Runs the action from this checkout end to end: plan a matrix, run each group, stop a stuck group
+# with the time budget, report across attempts, then check the results. Runs on main read the
+# timings earlier runs uploaded, which exercises history.
 on:
   push:
     branches: [main]
@@ -22,6 +23,7 @@ jobs:
       matrix: ${{ steps.plan.outputs.matrix }}
       group-count: ${{ steps.plan.outputs.group-count }}
       units: ${{ steps.plan.outputs.units }}
+      excluded-units: ${{ steps.plan.outputs.excluded-units }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -62,6 +64,80 @@ jobs:
           retention-days: "3"
           command: node -e "setTimeout(() => console.log('ran', process.env.ACTIONS_PACKED_UNIT, '{unit}'), 1000 + Math.random() * 3000)"
 
+  # A group whose second unit never finishes on its own: the time budget must stop it and the
+  # worker process it started, skip the third unit, and still report.
+  budget:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: budget
+        uses: ./
+        continue-on-error: true
+        with:
+          mode: run
+          pool: self-test-budget
+          group: budget
+          units: quick stuck never
+          overhead-seconds: "5"
+          retention-days: "3"
+          time-budget-seconds: "8"
+          command: 'if [ {unit} = stuck ]; then node test/fixtures/spawn-tree.mjs "$RUNNER_TEMP/stuck-pids"; fi'
+      - name: Check the budget stopped the stuck unit and its worker
+        env:
+          OUTCOME: ${{ steps.budget.outcome }}
+          FAILED: ${{ steps.budget.outputs.failed }}
+          SKIPPED: ${{ steps.budget.outputs.skipped }}
+        run: |
+          test "$OUTCOME" = failure || { echo "::error::The step should fail, but its outcome is $OUTCOME"; exit 1; }
+          test "$FAILED" = stuck || { echo "::error::failed is '$FAILED', not 'stuck'"; exit 1; }
+          test "$SKIPPED" = never || { echo "::error::skipped is '$SKIPPED', not 'never'"; exit 1; }
+          read -r -a pids < "$RUNNER_TEMP/stuck-pids"
+          for pid in "${pids[@]}"; do
+            # A zombie waiting to be reaped has already stopped.
+            if [ -e "/proc/$pid" ] && ! grep -q '^State:.*Z' "/proc/$pid/status"; then
+              echo "::error::Process $pid outlived the stopped unit"
+              exit 1
+            fi
+          done
+
+  report:
+    needs: [run, budget]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: passing
+        uses: ./
+        with:
+          mode: report
+          pool: self-test
+          group-jobs: run (*)
+      - id: stuck
+        uses: ./
+        with:
+          mode: report
+          pool: self-test-budget
+          group-jobs: budget
+      - name: Check the reports
+        env:
+          PASSING_FAILED: ${{ steps.passing.outputs.failed-units }}
+          PASSING_FLAKY: ${{ steps.passing.outputs.flaky-units }}
+          PASSING_JOBS: ${{ steps.passing.outputs.jobs-without-timings }}
+          STUCK_FAILED: ${{ steps.stuck.outputs.failed-units }}
+        run: |
+          test -z "$PASSING_FAILED" || { echo "::error::Passing pool reports failed units: $PASSING_FAILED"; exit 1; }
+          test -z "$PASSING_FLAKY" || { echo "::error::Passing pool reports flaky units: $PASSING_FLAKY"; exit 1; }
+          test "$PASSING_JOBS" = '[]' || { echo "::error::Passing pool reports jobs without timings: $PASSING_JOBS"; exit 1; }
+          test "$STUCK_FAILED" = stuck || { echo "::error::Budget pool reports '$STUCK_FAILED' failed, not 'stuck'"; exit 1; }
+
   verify:
     needs: [plan, run]
     runs-on: ubuntu-24.04
@@ -71,6 +147,7 @@ jobs:
         env:
           MATRIX: ${{ needs.plan.outputs.matrix }}
           UNITS: ${{ needs.plan.outputs.units }}
+          EXCLUDED: ${{ needs.plan.outputs.excluded-units }}
         run: |
           planned=$(jq -r '.include[].units' <<< "$MATRIX" | tr ' ' '\n' | sort)
           expected=$(tr ' ' '\n' <<< "$UNITS" | sort)
@@ -81,6 +158,10 @@ jobs:
           fi
           if grep -q '^skipped-' <<< "$planned"; then
             echo "::error::An excluded unit was planned"
+            exit 1
+          fi
+          if [ "$EXCLUDED" != skipped-hotel ]; then
+            echo "::error::excluded-units is '$EXCLUDED', not 'skipped-hotel'"
             exit 1
           fi
           echo "Planned $(wc -l <<< "$planned") units in ${{ needs.plan.outputs.group-count }} groups."

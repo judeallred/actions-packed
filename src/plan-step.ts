@@ -6,7 +6,7 @@ import { loadHistory } from './history.js';
 import { booleanInput, describeError, numberInput } from './inputs.js';
 import type { RunSample } from './model.js';
 import { buildPlan, planSummary } from './plan.js';
-import { measureSavings, type SavingsReport, savingsHeadline } from './savings.js';
+import { measureSavings, type PoolRuns, type SavingsReport, savingsHeadline } from './savings.js';
 import {
   type JobDuration,
   overheadSamples,
@@ -18,12 +18,18 @@ import { parseList, resolveUnits } from './units.js';
 
 /** Plan mode: resolve units, read history, pack them, and output a matrix. */
 export async function planStep(): Promise<void> {
-  const units = await resolveUnits({
+  const { units, excluded, unmatchedExcludes } = await resolveUnits({
     units: core.getInput('units'),
     packageJson: core.getInput('package-json'),
     scriptPrefix: core.getInput('script-prefix'),
     exclude: core.getInput('exclude'),
   });
+  for (const pattern of unmatchedExcludes) {
+    core.warning(
+      `The exclude pattern ${JSON.stringify(pattern)} matches no unit. Remove it if the unit it named is gone.`,
+      { title: 'Actions Packed exclude' },
+    );
+  }
 
   const seedFile = core.getInput('seed-file');
   const seed = seedFile ? parseSeed(await readFile(seedFile, 'utf8')) : new Map<string, number>();
@@ -34,6 +40,7 @@ export async function planStep(): Promise<void> {
   let records: RunRecord[] = [];
   let jobs = new Map<number, JobDuration[]>();
   let runsLast30Days: number | undefined;
+  let poolRuns: PoolRuns | undefined;
   if (booleanInput('history', true)) {
     const token = core.getInput('token');
     const branches = parseList(core.getInput('history-branches'));
@@ -66,6 +73,7 @@ export async function planStep(): Promise<void> {
       overheads = overheadSamples(history.records, history.jobs);
       records = history.records;
       jobs = history.jobs;
+      poolRuns = history.poolRuns;
       try {
         runsLast30Days = await client.countRecentRuns(workflow, 30);
       } catch (error) {
@@ -99,6 +107,7 @@ export async function planStep(): Promise<void> {
   core.setOutput('baseline-billed-increments', plan.result.baselineBilledIncrements);
   core.setOutput('overhead-seconds', Math.round(plan.overheadSeconds));
   core.setOutput('units', units.join(' '));
+  core.setOutput('excluded-units', excluded.join(' '));
   core.setOutput(
     'units-without-history',
     plan.model.units
@@ -113,6 +122,7 @@ export async function planStep(): Promise<void> {
     plan.overheadSeconds,
     granularitySeconds,
     runsLast30Days,
+    poolRuns,
   );
   if (savings) {
     core.setOutput('saved-increments', savings.saved);
@@ -121,6 +131,9 @@ export async function planStep(): Promise<void> {
     core.setOutput('runs-measured', savings.runs.length);
     if (savings.projectedMonthly !== undefined) {
       core.setOutput('projected-monthly-saved-increments', Math.round(savings.projectedMonthly));
+    }
+    if (savings.poolRunsLast30Days !== undefined) {
+      core.setOutput('pool-runs-last-30-days', savings.poolRunsLast30Days);
     }
   }
   const expectedSaved = plan.result.baselineExpectedIncrements - plan.result.expectedIncrements;
@@ -136,7 +149,7 @@ export async function planStep(): Promise<void> {
     granularitySeconds,
     numberInput('price-per-minute', 0) * (granularitySeconds / 60),
   );
-  const summary = `${headline}\n${planSummary(plan, granularitySeconds)}`;
+  const summary = `${headline}\n${planSummary(plan, granularitySeconds, { excluded, unmatchedExcludes })}`;
   core.info(summary);
   await core.summary.addRaw(summary).write();
 }

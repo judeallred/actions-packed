@@ -36,14 +36,22 @@ export interface HistoryResult {
   /** Creation time of each run read, in milliseconds since the epoch. */
   readonly runTimes: Map<number, number>;
   readonly runsRead: number;
+  /**
+   * Of the recent runs scanned, how many had this pool's timings, for scaling a monthly
+   * projection to the runs that actually ran the pool. Runs older than the oldest run with
+   * timings are left out, so runs from before the pool existed do not count against it.
+   */
+  readonly poolRuns: { readonly scanned: number; readonly withTimings: number };
   readonly warnings: string[];
 }
 
 /** How many runs to scan per run wanted, and the least to scan, when looking for timings. */
 const SCAN_FACTOR = 6;
 const MIN_SCAN = 30;
+/** Runs to check for this pool's timings, at least, when measuring how many runs ran the pool. */
+const SHARE_SAMPLE = 20;
 
-async function mapWithConcurrency<T, R>(
+export async function mapWithConcurrency<T, R>(
   items: readonly T[],
   limit: number,
   fn: (item: T) => Promise<R>,
@@ -90,9 +98,11 @@ export async function loadHistory(
   const prefix = timingArtifactPoolPrefix(options.pool);
   const selected: number[] = [];
   const listed: { runId: number; id: number; name: string }[] = [];
+  // Every run whose artifacts were listed, and whether it had this pool's timings.
+  const scanned: { runId: number; hasTimings: boolean }[] = [];
   for (
     let start = 0;
-    start < candidates.length && selected.length < options.runs;
+    start < candidates.length && (selected.length < options.runs || scanned.length < SHARE_SAMPLE);
     start += options.concurrency
   ) {
     const batch = candidates.slice(start, start + options.concurrency);
@@ -102,17 +112,27 @@ export async function loadHistory(
         return artifacts.filter((a) => a.name.startsWith(prefix)).map((a) => ({ runId, ...a }));
       } catch (error) {
         warnings.push(`Could not list artifacts of run ${runId}: ${describe(error)}`);
-        return [];
+        return undefined;
       }
     });
     batch.forEach((runId, index) => {
-      const artifacts = found[index] ?? [];
+      const artifacts = found[index];
+      if (artifacts === undefined) {
+        return;
+      }
+      scanned.push({ runId, hasTimings: artifacts.length > 0 });
       if (artifacts.length > 0 && selected.length < options.runs) {
         selected.push(runId);
         listed.push(...artifacts);
       }
     });
   }
+  const withTimings = scanned.filter((run) => run.hasTimings);
+  const oldestWithTimings = Math.min(...withTimings.map((run) => run.runId));
+  const poolRuns = {
+    scanned: scanned.filter((run) => run.runId >= oldestWithTimings).length,
+    withTimings: withTimings.length,
+  };
 
   const downloaded = await mapWithConcurrency(listed, options.concurrency, async (artifact) => {
     const records: RunRecord[] = [];
@@ -147,6 +167,7 @@ export async function loadHistory(
     jobs,
     runTimes: new Map(selected.map((id) => [id, runTimes.get(id) as number])),
     runsRead: selected.length,
+    poolRuns,
     warnings,
   };
 }

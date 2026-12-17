@@ -103774,6 +103774,31 @@ function githubHistoryClient(token, repository) {
         ] : []
       );
     },
+    async listAttemptJobs(runId, attempt) {
+      const jobs = await octokit.paginate(octokit.rest.actions.listJobsForWorkflowRunAttempt, {
+        ...repository,
+        run_id: runId,
+        attempt_number: attempt,
+        per_page: 100
+      });
+      return jobs.map((job) => ({
+        id: job.id,
+        name: job.name,
+        url: job.html_url ?? "",
+        attempt: job.run_attempt ?? attempt,
+        ...job.runner_name ? { runner: job.runner_name } : {},
+        status: job.status,
+        conclusion: job.conclusion
+      }));
+    },
+    async attemptConclusion(runId, attempt) {
+      const response = await octokit.rest.actions.getWorkflowRunAttempt({
+        ...repository,
+        run_id: runId,
+        attempt_number: attempt
+      });
+      return response.data.conclusion;
+    },
     async listArtifacts(runId) {
       const response = await artifacts.listArtifacts({ findBy: findBy(runId) });
       return response.artifacts.map(({ id, name }) => ({ id, name }));
@@ -103841,7 +103866,15 @@ function isUnitTiming(value) {
     return false;
   }
   const candidate = value;
-  return typeof candidate.name === "string" && typeof candidate.seconds === "number" && Number.isFinite(candidate.seconds) && candidate.seconds >= 0 && (candidate.outcome === "success" || candidate.outcome === "failure");
+  return typeof candidate.name === "string" && typeof candidate.seconds === "number" && Number.isFinite(candidate.seconds) && candidate.seconds >= 0 && (candidate.outcome === "success" || candidate.outcome === "failure") && (candidate.timedOut === void 0 || typeof candidate.timedOut === "boolean");
+}
+function unitTiming(unit) {
+  return {
+    name: unit.name,
+    seconds: unit.seconds,
+    outcome: unit.outcome,
+    ...unit.timedOut === true ? { timedOut: true } : {}
+  };
 }
 function parseTimingRecord(text) {
   const value = JSON.parse(text);
@@ -103861,12 +103894,20 @@ function parseTimingRecord(text) {
   if (record.runner !== void 0 && typeof record.runner !== "string") {
     throw new Error("Timing record has a malformed runner");
   }
+  if (record.attempt !== void 0 && !(typeof record.attempt === "number" && Number.isInteger(record.attempt) && record.attempt >= 1)) {
+    throw new Error("Timing record has a malformed attempt");
+  }
+  if (record.job !== void 0 && typeof record.job !== "string") {
+    throw new Error("Timing record has a malformed job");
+  }
   return {
     version: 1,
     pool: record.pool,
     group: record.group,
-    units: record.units,
-    ...typeof record.runner === "string" ? { runner: record.runner } : {}
+    units: record.units.map(unitTiming),
+    ...typeof record.runner === "string" ? { runner: record.runner } : {},
+    ...typeof record.attempt === "number" ? { attempt: record.attempt } : {},
+    ...typeof record.job === "string" ? { job: record.job } : {}
   };
 }
 function runSamples(records) {
@@ -103928,6 +103969,7 @@ function median(values) {
 // src/history.ts
 var SCAN_FACTOR = 6;
 var MIN_SCAN = 30;
+var SHARE_SAMPLE = 20;
 async function mapWithConcurrency(items, limit, fn) {
   const results = new Array(items.length);
   let next = 0;
@@ -103959,7 +104001,8 @@ async function loadHistory(client2, options) {
   const prefix2 = timingArtifactPoolPrefix(options.pool);
   const selected = [];
   const listed = [];
-  for (let start = 0; start < candidates.length && selected.length < options.runs; start += options.concurrency) {
+  const scanned = [];
+  for (let start = 0; start < candidates.length && (selected.length < options.runs || scanned.length < SHARE_SAMPLE); start += options.concurrency) {
     const batch = candidates.slice(start, start + options.concurrency);
     const found = await mapWithConcurrency(batch, options.concurrency, async (runId) => {
       try {
@@ -103967,17 +104010,27 @@ async function loadHistory(client2, options) {
         return artifacts.filter((a) => a.name.startsWith(prefix2)).map((a) => ({ runId, ...a }));
       } catch (error2) {
         warnings.push(`Could not list artifacts of run ${runId}: ${describe(error2)}`);
-        return [];
+        return void 0;
       }
     });
     batch.forEach((runId, index) => {
-      const artifacts = found[index] ?? [];
+      const artifacts = found[index];
+      if (artifacts === void 0) {
+        return;
+      }
+      scanned.push({ runId, hasTimings: artifacts.length > 0 });
       if (artifacts.length > 0 && selected.length < options.runs) {
         selected.push(runId);
         listed.push(...artifacts);
       }
     });
   }
+  const withTimings = scanned.filter((run) => run.hasTimings);
+  const oldestWithTimings = Math.min(...withTimings.map((run) => run.runId));
+  const poolRuns = {
+    scanned: scanned.filter((run) => run.runId >= oldestWithTimings).length,
+    withTimings: withTimings.length
+  };
   const downloaded = await mapWithConcurrency(listed, options.concurrency, async (artifact) => {
     const records2 = [];
     try {
@@ -104009,6 +104062,7 @@ async function loadHistory(client2, options) {
     jobs,
     runTimes: new Map(selected.map((id) => [id, runTimes.get(id)])),
     runsRead: selected.length,
+    poolRuns,
     warnings
   };
 }
@@ -104512,7 +104566,7 @@ function buildPlan(units, runs, seed, overheadSamples2, options) {
   };
 }
 var percent = (logSigma) => `\xB1${Math.round((Math.exp(logSigma) - 1) * 100)}%`;
-function planSummary(plan, granularitySeconds) {
+function planSummary(plan, granularitySeconds, exclusions = { excluded: [], unmatchedExcludes: [] }) {
   const { result, model } = plan;
   const unit = granularitySeconds === 60 ? "min" : `\xD7 ${granularitySeconds} s`;
   const saved = result.baselineExpectedIncrements - result.expectedIncrements;
@@ -104543,12 +104597,24 @@ function planSummary(plan, granularitySeconds) {
       `${thin.length} units have fewer than 3 samples, so their spread leans on the default: ${thin.map((u) => u.name).join(", ")}.`
     );
   }
+  if (exclusions.excluded.length > 0) {
+    lines.push(
+      "",
+      `${exclusions.excluded.length === 1 ? "1 unit was" : `${exclusions.excluded.length} units were`} left out by \`exclude\` and will not run in this pool: ${exclusions.excluded.join(", ")}.`
+    );
+  }
+  if (exclusions.unmatchedExcludes.length > 0) {
+    lines.push(
+      "",
+      `These \`exclude\` patterns match no unit: ${exclusions.unmatchedExcludes.map((p) => `\`${p}\``).join(", ")}.`
+    );
+  }
   return `${lines.join("\n")}
 `;
 }
 
 // src/savings.ts
-function measureSavings(records, jobs, overheadSeconds, granularitySeconds, runsLast30Days) {
+function measureSavings(records, jobs, overheadSeconds, granularitySeconds, runsLast30Days, poolRuns) {
   const byRun = /* @__PURE__ */ new Map();
   for (const record of records) {
     const list = byRun.get(record.runId) ?? [];
@@ -104591,7 +104657,17 @@ function measureSavings(records, jobs, overheadSeconds, granularitySeconds, runs
     saved,
     savedShare: withoutPacking > 0 ? saved / withoutPacking : 0,
     savedPerRun,
-    ...runsLast30Days !== void 0 ? { runsLast30Days, projectedMonthly: savedPerRun * runsLast30Days } : {}
+    ...runsLast30Days !== void 0 ? projection(savedPerRun, runsLast30Days, poolRuns) : {}
+  };
+}
+function projection(savedPerRun, runsLast30Days, poolRuns) {
+  const share = poolRuns && poolRuns.scanned > 0 ? Math.min(1, poolRuns.withTimings / poolRuns.scanned) : 1;
+  const poolRunsLast30Days = Math.round(runsLast30Days * share);
+  return {
+    runsLast30Days,
+    ...poolRuns && poolRuns.scanned > 0 ? { poolRuns } : {},
+    poolRunsLast30Days,
+    projectedMonthly: savedPerRun * poolRunsLast30Days
   };
 }
 var plural = (count, word) => `${count.toLocaleString("en-US")} ${word}${count === 1 ? "" : "s"}`;
@@ -104618,9 +104694,12 @@ The last ${plural(report.runs.length, "run")} billed ${plural(report.actual, pla
   ];
   if (report.projectedMonthly !== void 0 && report.runsLast30Days !== void 0) {
     const monthly = Math.round(report.projectedMonthly);
+    const pool = report.poolRuns;
+    const runs = plural(report.runsLast30Days, "run");
+    const pace = !pool ? `${runs} in the last 30 days` : pool.withTimings < pool.scanned ? `${runs} in the last 30 days, about ${(report.poolRunsLast30Days ?? 0).toLocaleString("en-US")} of which ran this pool: ${pool.withTimings} of the last ${pool.scanned} checked did` : `${runs} in the last 30 days; ${pool.scanned === 1 ? "the last run checked" : `all of the last ${pool.scanned} checked`} ran this pool`;
     lines.push(
       "",
-      `At this workflow's pace (${plural(report.runsLast30Days, "run")} in the last 30 days), that is about **${plural(monthly, unit)} a month**${money(monthly)}.`
+      `At this workflow's pace (${pace}), that is about **${plural(monthly, unit)} a month**${money(monthly)}.`
     );
   } else if (pricePerIncrement > 0) {
     lines.push("", `That is about $${(report.saved * pricePerIncrement).toFixed(2)} so far.`);
@@ -104646,9 +104725,20 @@ function globToRegExp(glob) {
   const escaped = glob.replace(/[.+^${}()|[\]\\?]/g, "\\$&").replace(/\*/g, ".*");
   return new RegExp(`^${escaped}$`);
 }
-function excludeUnits(names, patterns) {
-  const matchers = patterns.map(globToRegExp);
-  return names.filter((name) => !matchers.some((matcher) => matcher.test(name)));
+function applyExclusions(names, patterns) {
+  const matchers = patterns.map((pattern) => ({ pattern, regExp: globToRegExp(pattern) }));
+  const used = /* @__PURE__ */ new Set();
+  const kept = [];
+  const excluded = [];
+  for (const name of names) {
+    const matching = matchers.filter((matcher) => matcher.regExp.test(name));
+    for (const matcher of matching) {
+      used.add(matcher.pattern);
+    }
+    (matching.length > 0 ? excluded : kept).push(name);
+  }
+  const unmatched = [...new Set(patterns)].filter((pattern) => !used.has(pattern));
+  return { kept, excluded, unmatched };
 }
 function unitsFromScripts(scripts, prefix2) {
   if (prefix2.length === 0) {
@@ -104674,21 +104764,28 @@ async function resolveUnits(input) {
       names.add(name);
     }
   }
-  const resolved = excludeUnits([...names], parseList(input.exclude)).sort();
-  for (const name of resolved) {
+  const { kept, excluded, unmatched } = applyExclusions([...names], parseList(input.exclude));
+  const units = kept.sort();
+  for (const name of units) {
     assertSafeUnitName(name);
   }
-  return resolved;
+  return { units, excluded: excluded.sort(), unmatchedExcludes: unmatched };
 }
 
 // src/plan-step.ts
 async function planStep() {
-  const units = await resolveUnits({
+  const { units, excluded, unmatchedExcludes } = await resolveUnits({
     units: getInput("units"),
     packageJson: getInput("package-json"),
     scriptPrefix: getInput("script-prefix"),
     exclude: getInput("exclude")
   });
+  for (const pattern of unmatchedExcludes) {
+    warning(
+      `The exclude pattern ${JSON.stringify(pattern)} matches no unit. Remove it if the unit it named is gone.`,
+      { title: "Actions Packed exclude" }
+    );
+  }
   const seedFile = getInput("seed-file");
   const seed = seedFile ? parseSeed(await readFile3(seedFile, "utf8")) : /* @__PURE__ */ new Map();
   const pool = getInput("pool") || "default";
@@ -104697,6 +104794,7 @@ async function planStep() {
   let records = [];
   let jobs = /* @__PURE__ */ new Map();
   let runsLast30Days;
+  let poolRuns;
   if (booleanInput("history", true)) {
     const token = getInput("token");
     const branches = parseList(getInput("history-branches"));
@@ -104727,6 +104825,7 @@ async function planStep() {
       overheads = overheadSamples(history.records, history.jobs);
       records = history.records;
       jobs = history.jobs;
+      poolRuns = history.poolRuns;
       try {
         runsLast30Days = await client2.countRecentRuns(workflow, 30);
       } catch (error2) {
@@ -104758,6 +104857,7 @@ async function planStep() {
   setOutput("baseline-billed-increments", plan.result.baselineBilledIncrements);
   setOutput("overhead-seconds", Math.round(plan.overheadSeconds));
   setOutput("units", units.join(" "));
+  setOutput("excluded-units", excluded.join(" "));
   setOutput(
     "units-without-history",
     plan.model.units.filter((unit) => unit.source !== "history").map((unit) => unit.name).join(" ")
@@ -104767,7 +104867,8 @@ async function planStep() {
     jobs,
     plan.overheadSeconds,
     granularitySeconds,
-    runsLast30Days
+    runsLast30Days,
+    poolRuns
   );
   if (savings) {
     setOutput("saved-increments", savings.saved);
@@ -104776,6 +104877,9 @@ async function planStep() {
     setOutput("runs-measured", savings.runs.length);
     if (savings.projectedMonthly !== void 0) {
       setOutput("projected-monthly-saved-increments", Math.round(savings.projectedMonthly));
+    }
+    if (savings.poolRunsLast30Days !== void 0) {
+      setOutput("pool-runs-last-30-days", savings.poolRunsLast30Days);
     }
   }
   const expectedSaved = plan.result.baselineExpectedIncrements - plan.result.expectedIncrements;
@@ -104789,7 +104893,228 @@ async function planStep() {
     numberInput("price-per-minute", 0) * (granularitySeconds / 60)
   );
   const summary2 = `${headline}
-${planSummary(plan, granularitySeconds)}`;
+${planSummary(plan, granularitySeconds, { excluded, unmatchedExcludes })}`;
+  info(summary2);
+  await summary.addRaw(summary2).write();
+}
+
+// src/report.ts
+function attemptFromArtifactName(name) {
+  const match = /-(\d+)$/.exec(name);
+  return match ? Number(match[1]) : void 0;
+}
+async function loadReport(client2, options) {
+  const warnings = [];
+  const prefix2 = timingArtifactPoolPrefix(options.pool);
+  let artifacts = [];
+  try {
+    artifacts = (await client2.listArtifacts(options.runId)).filter(
+      (a) => a.name.startsWith(prefix2)
+    );
+  } catch (error2) {
+    warnings.push(`Could not list this run's artifacts: ${describeError(error2)}`);
+  }
+  const read = await mapWithConcurrency(artifacts, options.concurrency, async (artifact) => {
+    const records = [];
+    try {
+      for (const text of await client2.readArtifact(options.runId, artifact.id)) {
+        const record = parseTimingRecord(text);
+        const attempt = record.attempt ?? attemptFromArtifactName(artifact.name);
+        if (record.pool !== options.pool) {
+          continue;
+        }
+        if (attempt === void 0) {
+          warnings.push(
+            `Skipped artifact ${artifact.name}: it does not say which attempt wrote it`
+          );
+          continue;
+        }
+        records.push({ attempt, record });
+      }
+    } catch (error2) {
+      warnings.push(`Skipped artifact ${artifact.name}: ${describeError(error2)}`);
+    }
+    return records;
+  });
+  const attempts = Array.from({ length: options.attempt }, (_2, index) => index + 1);
+  const jobs = await mapWithConcurrency(attempts, options.concurrency, async (attempt) => {
+    try {
+      return await client2.listAttemptJobs(options.runId, attempt);
+    } catch (error2) {
+      warnings.push(`Could not list the jobs of attempt ${attempt}: ${describeError(error2)}`);
+      return [];
+    }
+  });
+  const attemptConclusions = /* @__PURE__ */ new Map();
+  await mapWithConcurrency(attempts.slice(0, -1), options.concurrency, async (attempt) => {
+    try {
+      attemptConclusions.set(attempt, await client2.attemptConclusion(options.runId, attempt));
+    } catch (error2) {
+      warnings.push(`Could not read how attempt ${attempt} ended: ${describeError(error2)}`);
+    }
+  });
+  return { records: read.flat(), jobs: jobs.flat(), attemptConclusions, warnings };
+}
+function analyzeAttempts(data, options) {
+  const jobUrl = (attempt, runner) => {
+    const matches = runner ? data.jobs.filter((job) => job.attempt === attempt && job.runner === runner) : [];
+    return matches.length === 1 && matches[0] ? matches[0].url : `${options.runUrl}/attempts/${attempt}`;
+  };
+  const byUnit = /* @__PURE__ */ new Map();
+  for (const { attempt, record } of data.records) {
+    for (const unit of record.units) {
+      const list = byUnit.get(unit.name) ?? [];
+      list.push({
+        attempt,
+        outcome: unit.outcome,
+        timedOut: unit.timedOut === true,
+        group: record.group,
+        url: jobUrl(attempt, record.runner)
+      });
+      byUnit.set(unit.name, list);
+    }
+  }
+  const flaky = [];
+  const failing = [];
+  for (const [name, list] of [...byUnit.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+    const attempts = [...list].sort(
+      (a, b) => a.attempt - b.attempt || (a.outcome === b.outcome ? 0 : a.outcome === "failure" ? 1 : -1)
+    );
+    const latest = attempts[attempts.length - 1];
+    if (!latest) {
+      continue;
+    }
+    if (latest.outcome === "failure") {
+      failing.push({ name, attempts });
+    } else if (attempts.some((a) => a.outcome === "failure" && a.attempt < latest.attempt)) {
+      flaky.push({ name, attempts });
+    }
+  }
+  const matchers = options.jobPatterns.map(globToRegExp);
+  const recorded = new Set(
+    data.records.flatMap(
+      ({ attempt, record }) => record.runner ? [`${attempt}\0${record.runner}`] : []
+    )
+  );
+  const unrecordedJobs = data.jobs.filter(
+    (job) => job.status === "completed" && matchers.some((matcher) => matcher.test(job.name)) && (job.conclusion === "failure" || // A job killed by its timeout-minutes ends cancelled, but so does every job of an
+    // attempt that was cancelled as a whole; only the first kind is worth reporting.
+    job.conclusion === "cancelled" && data.attemptConclusions.get(job.attempt) !== "cancelled") && !(job.runner && recorded.has(`${job.attempt}\0${job.runner}`))
+  );
+  return {
+    flaky,
+    failing,
+    unrecordedJobs,
+    attempts: options.attempt,
+    records: data.records.length
+  };
+}
+function attemptLinks(attempts, outcome) {
+  return attempts.filter((a) => a.outcome === outcome).map(
+    (a) => `[attempt ${a.attempt}](${a.url}) (group ${a.group}${a.timedOut ? ", out of time" : ""})`
+  ).join(", ");
+}
+function reportSummary(report, pool) {
+  const lines = [
+    `## \u{1F4E6} Actions Packed report for pool ${pool}`,
+    "",
+    `Read ${report.records} timing record${report.records === 1 ? "" : "s"} from ${report.attempts === 1 ? "attempt 1" : `attempts 1 to ${report.attempts}`} of this run.`
+  ];
+  if (report.flaky.length > 0) {
+    lines.push(
+      "",
+      "### Flaky units",
+      "",
+      "These failed on an earlier attempt and passed on a later one.",
+      "",
+      "| Unit | Failed on | Passed on |",
+      "| --- | --- | --- |",
+      ...report.flaky.map(
+        (unit) => `| ${unit.name} | ${attemptLinks(unit.attempts, "failure")} | ${attemptLinks(unit.attempts.slice(-1), "success")} |`
+      )
+    );
+  }
+  if (report.failing.length > 0) {
+    lines.push(
+      "",
+      "### Failing units",
+      "",
+      "These failed on the latest attempt that ran them.",
+      "",
+      "| Unit | Failed on |",
+      "| --- | --- |",
+      ...report.failing.map(
+        (unit) => `| ${unit.name} | ${attemptLinks(unit.attempts, "failure")} |`
+      )
+    );
+  }
+  if (report.unrecordedJobs.length > 0) {
+    lines.push(
+      "",
+      "### Jobs that left no timings",
+      "",
+      "These packed jobs failed or were cancelled without uploading timings, so which of their units failed is unknown. A job that hit its `timeout-minutes` ends cancelled.",
+      "",
+      "| Job | Attempt | Result |",
+      "| --- | --- | --- |",
+      ...report.unrecordedJobs.map(
+        (job) => `| [${job.name}](${job.url}) | ${job.attempt} | ${job.conclusion ?? ""} |`
+      )
+    );
+  }
+  if (report.flaky.length === 0 && report.failing.length === 0 && report.unrecordedJobs.length === 0) {
+    lines.push("", "No unit failed on any attempt.");
+  }
+  return `${lines.join("\n")}
+`;
+}
+
+// src/report-step.ts
+async function reportStep() {
+  const pool = getInput("pool") || "default";
+  const attempt = Number(process.env.GITHUB_RUN_ATTEMPT ?? "1");
+  if (!Number.isInteger(attempt) || attempt < 1) {
+    throw new Error(
+      `GITHUB_RUN_ATTEMPT is not an attempt number: ${String(process.env.GITHUB_RUN_ATTEMPT)}`
+    );
+  }
+  const jobPatterns = parseList(getInput("group-jobs"));
+  const client2 = githubHistoryClient(getInput("token"), context2.repo);
+  const data = await loadReport(client2, {
+    runId: context2.runId,
+    attempt,
+    pool,
+    jobPatterns,
+    concurrency: 8
+  });
+  for (const warning2 of data.warnings) {
+    warning(warning2, { title: "Actions Packed report" });
+  }
+  const report = analyzeAttempts(data, {
+    runUrl: `${context2.serverUrl}/${context2.repo.owner}/${context2.repo.repo}/actions/runs/${context2.runId}`,
+    attempt,
+    jobPatterns
+  });
+  for (const unit of report.flaky) {
+    const failedOn = unit.attempts.filter((a) => a.outcome === "failure").map((a) => a.attempt);
+    warning(
+      `${unit.name} failed on attempt ${failedOn.join(", ")} and passed on attempt ${unit.attempts[unit.attempts.length - 1]?.attempt}`,
+      { title: "Actions Packed flaky unit" }
+    );
+  }
+  for (const job of report.unrecordedJobs) {
+    warning(
+      `${job.name} (attempt ${job.attempt}) ended ${job.conclusion} without uploading timings, so its units are unknown`,
+      { title: "Actions Packed job without timings" }
+    );
+  }
+  setOutput("flaky-units", report.flaky.map((unit) => unit.name).join(" "));
+  setOutput("failed-units", report.failing.map((unit) => unit.name).join(" "));
+  setOutput(
+    "jobs-without-timings",
+    JSON.stringify(report.unrecordedJobs.map((job) => job.name))
+  );
+  const summary2 = reportSummary(report, pool);
   info(summary2);
   await summary.addRaw(summary2).write();
 }
@@ -104798,6 +105123,85 @@ ${planSummary(plan, granularitySeconds)}`;
 import { mkdtemp as mkdtemp2, writeFile as writeFile2 } from "node:fs/promises";
 import { tmpdir as tmpdir2 } from "node:os";
 import { join as join5 } from "node:path";
+
+// src/process.ts
+import { spawn as spawn2 } from "node:child_process";
+var STOP_GRACE_MS = 5e3;
+function groupAlive(pid) {
+  try {
+    process.kill(-pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+function signalGroup(pid, signal) {
+  try {
+    process.kill(-pid, signal);
+  } catch {
+  }
+}
+var sleep = (ms) => new Promise((resolve3) => setTimeout(resolve3, ms));
+function runStoppable(file, args, options) {
+  const windows = process.platform === "win32";
+  return new Promise((resolve3, reject) => {
+    const child2 = spawn2(file, args, {
+      env: options.env,
+      ...options.cwd ? { cwd: options.cwd } : {},
+      stdio: "inherit",
+      // A detached child leads a new process group on POSIX systems.
+      detached: !windows
+    });
+    let stopped = false;
+    let stopping;
+    const forward = (signal) => () => {
+      if (child2.pid !== void 0 && !windows) {
+        signalGroup(child2.pid, signal);
+      }
+    };
+    const onInt = forward("SIGINT");
+    const onTerm = forward("SIGTERM");
+    process.on("SIGINT", onInt);
+    process.on("SIGTERM", onTerm);
+    const stop = async (pid) => {
+      if (windows) {
+        await new Promise((done) => {
+          spawn2("taskkill", ["/pid", String(pid), "/T", "/F"], { stdio: "ignore" }).on("exit", () => done()).on("error", () => done());
+        });
+        return;
+      }
+      signalGroup(pid, "SIGTERM");
+      const deadline = Date.now() + (options.graceMs ?? STOP_GRACE_MS);
+      while (groupAlive(pid) && Date.now() < deadline) {
+        await sleep(100);
+      }
+      signalGroup(pid, "SIGKILL");
+    };
+    const timer = setTimeout(
+      () => {
+        if (child2.pid === void 0) {
+          return;
+        }
+        stopped = true;
+        stopping = stop(child2.pid);
+      },
+      Math.max(0, options.timeoutMs)
+    );
+    const cleanUp = () => {
+      clearTimeout(timer);
+      process.off("SIGINT", onInt);
+      process.off("SIGTERM", onTerm);
+    };
+    child2.on("error", (error2) => {
+      cleanUp();
+      reject(error2);
+    });
+    child2.on("exit", (code) => {
+      cleanUp();
+      void (stopping ?? Promise.resolve()).then(() => resolve3({ code: code ?? 1, stopped }));
+    });
+  });
+}
 
 // src/run.ts
 function renderCommand(template, unit) {
@@ -104812,31 +105216,45 @@ async function runUnits(options, deps) {
     unit,
     command: renderCommand(options.command, unit)
   }));
+  const budgetMs = (options.budgetSeconds ?? 0) > 0 ? (options.budgetSeconds ?? 0) * 1e3 : 0;
   const timings = [];
   const failed = [];
   const skipped = [];
+  let outOfTime = false;
+  const begun = deps.now();
   for (const { unit, command } of commands) {
-    if (options.failFast && failed.length > 0) {
+    const remainingMs = budgetMs > 0 ? budgetMs - (deps.now() - begun) : void 0;
+    if (remainingMs !== void 0 && remainingMs <= 0) {
+      outOfTime = true;
+    }
+    if (outOfTime || options.failFast && failed.length > 0) {
       skipped.push(unit);
       continue;
     }
     deps.startGroup(unit);
     const started = deps.now();
-    let code;
+    let result;
     try {
-      code = await deps.execute(command, { ACTIONS_PACKED_UNIT: unit });
+      result = await deps.execute(command, { ACTIONS_PACKED_UNIT: unit }, remainingMs);
     } finally {
       deps.endGroup();
     }
     const seconds = Math.round((deps.now() - started) / 100) / 10;
-    const outcome = code === 0 ? "success" : "failure";
-    timings.push({ name: unit, seconds, outcome });
-    if (outcome === "failure") {
+    const timing = result.stopped ? { name: unit, seconds, outcome: "failure", timedOut: true } : { name: unit, seconds, outcome: result.code === 0 ? "success" : "failure" };
+    timings.push(timing);
+    if (result.stopped) {
+      outOfTime = true;
+    }
+    if (timing.outcome === "failure") {
       failed.push(unit);
+      deps.unitFailed(timing);
     }
   }
   const totalSeconds = Math.round(timings.reduce((sum, t) => sum + t.seconds, 0) * 10) / 10;
-  return { timings, failed, skipped, totalSeconds };
+  return { timings, failed, skipped, totalSeconds, outOfTime };
+}
+function failureMessage(timing, budgetSeconds) {
+  return timing.timedOut ? `${timing.name} was stopped after ${timing.seconds} s because the group's time budget of ${budgetSeconds} s ran out` : `${timing.name} failed`;
 }
 function driftWarning(input) {
   if (!(input.plannedSeconds > 0)) {
@@ -104871,11 +105289,15 @@ function runSummary(result, label, billing) {
     "| Unit | Time | Result |",
     "| --- | --- | --- |",
     ...result.timings.map(
-      (t) => `| ${t.name} | ${t.seconds} s | ${t.outcome === "success" ? "passed" : "**failed**"} |`
+      (t) => `| ${t.name} | ${t.seconds} s | ${t.outcome === "success" ? "passed" : t.timedOut ? "**stopped: out of time**" : "**failed**"} |`
     ),
     ...result.skipped.map((name) => `| ${name} | \u2014 | skipped |`),
     "",
     `Total: ${result.totalSeconds} s of work.`,
+    ...result.outOfTime ? [
+      "",
+      `The time budget ran out, so ${result.skipped.length === 1 ? "1 unit was" : `${result.skipped.length} units were`} skipped.`
+    ] : [],
     ...line ? ["", line] : []
   ];
   return `${lines.join("\n")}
@@ -104898,22 +105320,33 @@ async function runStep() {
   const shell = getInput("shell") || "bash";
   const workingDirectory = getInput("working-directory") || void 0;
   const shellArgs = shell === "bash" ? ["--noprofile", "--norc", "-eo", "pipefail", "-c"] : ["-e", "-c"];
+  const budgetSeconds = numberInput("time-budget-seconds", 0);
   const result = await runUnits(
-    { units, command, failFast: booleanInput("fail-fast", false) },
+    { units, command, failFast: booleanInput("fail-fast", false), budgetSeconds },
     {
-      execute: (line, env) => exec(shell, [...shellArgs, line], {
-        ignoreReturnCode: true,
-        env: { ...inheritedEnv(), ...env },
-        ...workingDirectory ? { cwd: workingDirectory } : {}
-      }),
+      execute: async (line, env, timeLimitMs) => {
+        const options = {
+          env: { ...inheritedEnv(), ...env },
+          ...workingDirectory ? { cwd: workingDirectory } : {}
+        };
+        if (timeLimitMs === void 0) {
+          const code = await exec(shell, [...shellArgs, line], {
+            ...options,
+            ignoreReturnCode: true
+          });
+          return { code, stopped: false };
+        }
+        info(`[command]${shell} ${[...shellArgs, line].join(" ")}`);
+        return runStoppable(shell, [...shellArgs, line], { ...options, timeoutMs: timeLimitMs });
+      },
       now: () => performance.now(),
       startGroup: (name) => startGroup(name),
-      endGroup: () => endGroup()
+      endGroup: () => endGroup(),
+      unitFailed: (timing) => error(failureMessage(timing, budgetSeconds), {
+        title: timing.timedOut ? "Actions Packed unit out of time" : "Actions Packed unit failed"
+      })
     }
   );
-  for (const name of result.failed) {
-    error(`${name} failed`, { title: "Actions Packed unit failed" });
-  }
   const warning2 = driftWarning({
     totalSeconds: result.totalSeconds,
     overheadSeconds: numberInput("overhead-seconds", 20),
@@ -104925,12 +105358,16 @@ async function runStep() {
   }
   if (booleanInput("upload-timings", true)) {
     const runner = process.env.RUNNER_NAME;
+    const attempt = Number(process.env.GITHUB_RUN_ATTEMPT);
+    const job = process.env.GITHUB_JOB;
     const record = {
       version: 1,
       pool,
       group,
       units: result.timings,
-      ...runner ? { runner } : {}
+      ...runner ? { runner } : {},
+      ...Number.isInteger(attempt) && attempt >= 1 ? { attempt } : {},
+      ...job ? { job } : {}
     };
     const directory = await mkdtemp2(join5(tmpdir2(), "actions-packed-"));
     const file = join5(directory, "timings.json");
@@ -104948,6 +105385,7 @@ async function runStep() {
     }
   }
   setOutput("failed", result.failed.join(" "));
+  setOutput("skipped", result.skipped.join(" "));
   setOutput("total-seconds", result.totalSeconds);
   await summary.addRaw(
     runSummary(result, group, {
@@ -104955,7 +105393,15 @@ async function runStep() {
       granularitySeconds: numberInput("granularity-seconds", 60, 1)
     })
   ).write();
-  if (result.failed.length > 0) {
+  if (result.outOfTime) {
+    const parts = [
+      ...result.failed.length > 0 ? [`failed: ${result.failed.join(", ")}`] : [],
+      ...result.skipped.length > 0 ? [`skipped: ${result.skipped.join(", ")}`] : []
+    ];
+    setFailed(
+      `The time budget of ${budgetSeconds} s ran out before every unit finished (${parts.join("; ")}).`
+    );
+  } else if (result.failed.length > 0) {
     setFailed(
       `${result.failed.length} of ${units.length} units failed: ${result.failed.join(", ")}`
     );
@@ -104969,8 +105415,10 @@ async function main() {
     await planStep();
   } else if (mode === "run") {
     await runStep();
+  } else if (mode === "report") {
+    await reportStep();
   } else {
-    throw new Error(`mode must be plan or run, not "${mode}"`);
+    throw new Error(`mode must be plan, run, or report, not "${mode}"`);
   }
 }
 main().catch((error2) => setFailed(describeError(error2)));

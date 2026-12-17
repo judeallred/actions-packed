@@ -4,6 +4,39 @@ All notable changes are recorded here. The project follows [Semantic Versioning]
 
 ## Unreleased
 
+### Added
+
+- `mode: report` reads the timings every attempt of the current run uploaded and outputs
+  `flaky-units`, which failed on an earlier attempt and passed on a later one, and `failed-units`,
+  which failed on the latest attempt that ran them. Units are matched by name, so a unit that a
+  re-plan moved to another group is still found. The job summary links each failure to its job.
+  With `group-jobs`, it also lists packed jobs that failed or were cancelled without uploading
+  timings, such as a job killed by `timeout-minutes`. Needs `actions: read`.
+- `time-budget-seconds` for `mode: run`. When the budget runs out, the running unit and every
+  process it started are stopped, it fails and is marked out of time, the rest are skipped, and the
+  step reports and uploads timings as usual before failing. Set it under the job's
+  `timeout-minutes` so a slow group fails with a report instead of being killed silently.
+- Run mode's `skipped` output.
+- The plan's `excluded-units` output, and a line in the plan summary, list every unit `exclude`
+  left out. The plan warns about an `exclude` pattern that matches no unit.
+- The plan's `pool-runs-last-30-days` output.
+- Timing records carry the run attempt and the workflow job ID, and mark a unit stopped by the
+  time budget with `timedOut`. All three are optional, and a stopped unit's outcome stays
+  `failure`, so plan steps of every 3.x release still read records written by this one, and this
+  one reads theirs.
+
+### Changed
+
+- Run mode annotates each failed unit as soon as it fails, instead of all of them at the end, so
+  the annotations survive a job killed by its timeout.
+
+### Fixed
+
+- The monthly savings projection counts only runs that ran the pool. It scales the workflow's run
+  count by the share of recent runs that have this pool's timings, and the summary says how many
+  runs that is. Previously it counted every run of the workflow, including runs that skipped the
+  pool, were cancelled before it, or failed before it.
+
 ## 3.0.0 - 2026-12-14
 
 ### Changed

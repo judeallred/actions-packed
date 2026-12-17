@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+  applyExclusions,
   assertSafeUnitName,
   excludeUnits,
   parseList,
@@ -43,6 +44,19 @@ describe('excludeUnits', () => {
     ).toEqual(['offer']);
   });
 
+  it('names what each pattern removed and the patterns that removed nothing', () => {
+    expect(
+      applyExclusions(
+        ['shard:a', 'shard:b', 'shard:c', 'offer'],
+        ['shard:*', 'old-unit', 'shard:a'],
+      ),
+    ).toEqual({
+      kept: ['offer'],
+      excluded: ['shard:a', 'shard:b', 'shard:c'],
+      unmatched: ['old-unit'],
+    });
+  });
+
   it('treats other glob characters literally', () => {
     expect(excludeUnits(['a.b', 'axb'], ['a.b'])).toEqual(['axb']);
   });
@@ -79,7 +93,13 @@ describe('resolveUnits', () => {
         scriptPrefix: 'it:',
         exclude: 'skip-*',
       }),
-    ).toEqual(['a', 'b', 'extra']);
+    ).toEqual({ units: ['a', 'b', 'extra'], excluded: ['skip-me'], unmatchedExcludes: [] });
+  });
+
+  it('reports exclude patterns that match nothing', async () => {
+    expect(
+      await resolveUnits({ units: 'a b', packageJson: '', scriptPrefix: '', exclude: 'b gone*' }),
+    ).toEqual({ units: ['a'], excluded: ['b'], unmatchedExcludes: ['gone*'] });
   });
 
   it('rejects an unsafe discovered name', async () => {

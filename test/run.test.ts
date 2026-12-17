@@ -1,21 +1,43 @@
 import { describe, expect, it } from 'vitest';
-import { driftWarning, type RunDeps, renderCommand, runSummary, runUnits } from '../src/run.js';
+import {
+  driftWarning,
+  failureMessage,
+  type RunDeps,
+  renderCommand,
+  runSummary,
+  runUnits,
+} from '../src/run.js';
+import type { UnitTiming } from '../src/timings.js';
 
 function fakeDeps(durations: Record<string, number>, codes: Record<string, number> = {}) {
   let clock = 0;
-  const executed: { command: string; env: Record<string, string> }[] = [];
+  const executed: { command: string; env: Record<string, string>; limit: number | undefined }[] =
+    [];
+  // Each event in order, so a test can check a failure is reported before the next unit starts.
+  const events: string[] = [];
+  const reported: UnitTiming[] = [];
   const deps: RunDeps = {
-    execute: async (command, env) => {
-      executed.push({ command, env });
+    execute: async (command, env, limit) => {
+      executed.push({ command, env, limit });
       const unit = env.ACTIONS_PACKED_UNIT ?? '';
-      clock += (durations[unit] ?? 0) * 1000;
-      return codes[unit] ?? 0;
+      events.push(`start ${unit}`);
+      const ms = (durations[unit] ?? 0) * 1000;
+      if (limit !== undefined && ms > limit) {
+        clock += limit;
+        return { code: 143, stopped: true };
+      }
+      clock += ms;
+      return { code: codes[unit] ?? 0, stopped: false };
     },
     now: () => clock,
     startGroup: () => {},
     endGroup: () => {},
+    unitFailed: (timing) => {
+      events.push(`failed ${timing.name}`);
+      reported.push(timing);
+    },
   };
-  return { deps, executed };
+  return { deps, executed, events, reported };
 }
 
 describe('renderCommand', () => {
@@ -46,6 +68,14 @@ describe('runUnits', () => {
     ]);
     expect(result.failed).toEqual(['b']);
     expect(result.totalSeconds).toBe(35);
+    expect(result.outOfTime).toBe(false);
+    expect(executed.every((e) => e.limit === undefined)).toBe(true);
+  });
+
+  it('reports each failure as it happens, before the next unit starts', async () => {
+    const { deps, events } = fakeDeps({ a: 1, b: 1, c: 1 }, { a: 1, b: 1 });
+    await runUnits({ units: ['a', 'b', 'c'], command: '{unit}', failFast: false }, deps);
+    expect(events).toEqual(['start a', 'failed a', 'start b', 'failed b', 'start c']);
   });
 
   it('skips the rest after a failure with fail-fast', async () => {
@@ -73,6 +103,52 @@ describe('runUnits', () => {
   });
 });
 
+describe('runUnits with a time budget', () => {
+  it('passes each unit the time left, stops the one that runs out, and skips the rest', async () => {
+    const { deps, executed, reported } = fakeDeps({ a: 10, b: 30, c: 5, d: 5 }, { a: 1 });
+    const result = await runUnits(
+      { units: ['a', 'b', 'c', 'd'], command: '{unit}', failFast: false, budgetSeconds: 25 },
+      deps,
+    );
+    expect(executed.map((e) => e.limit)).toEqual([25_000, 15_000]);
+    expect(result.timings).toEqual([
+      { name: 'a', seconds: 10, outcome: 'failure' },
+      { name: 'b', seconds: 15, outcome: 'failure', timedOut: true },
+    ]);
+    expect(result.failed).toEqual(['a', 'b']);
+    expect(result.skipped).toEqual(['c', 'd']);
+    expect(result.outOfTime).toBe(true);
+    expect(reported.map((t) => t.name)).toEqual(['a', 'b']);
+  });
+
+  it('skips the rest when the budget is spent exactly as a unit finishes', async () => {
+    const { deps } = fakeDeps({ a: 10, b: 1 });
+    const result = await runUnits(
+      { units: ['a', 'b'], command: '{unit}', failFast: false, budgetSeconds: 10 },
+      deps,
+    );
+    expect(result.failed).toEqual([]);
+    expect(result.skipped).toEqual(['b']);
+    expect(result.outOfTime).toBe(true);
+  });
+
+  it('runs everything when the budget is enough', async () => {
+    const { deps } = fakeDeps({ a: 10, b: 10 });
+    const result = await runUnits(
+      { units: ['a', 'b'], command: '{unit}', failFast: false, budgetSeconds: 60 },
+      deps,
+    );
+    expect(result).toMatchObject({ failed: [], skipped: [], outOfTime: false });
+  });
+
+  it('names the budget in the annotation of a stopped unit', () => {
+    expect(failureMessage({ name: 'b', seconds: 15, outcome: 'failure', timedOut: true }, 25)).toBe(
+      "b was stopped after 15 s because the group's time budget of 25 s ran out",
+    );
+    expect(failureMessage({ name: 'a', seconds: 1, outcome: 'failure' }, 0)).toBe('a failed');
+  });
+});
+
 describe('driftWarning', () => {
   it('warns only when the job bills more increments than planned', () => {
     const base = { overheadSeconds: 20, plannedSeconds: 165, granularitySeconds: 60 };
@@ -90,10 +166,27 @@ describe('runSummary', () => {
         failed: ['a'],
         skipped: ['b'],
         totalSeconds: 3,
+        outOfTime: false,
       },
       '01',
     );
     expect(text).toContain('| a | 3 s | **failed** |');
     expect(text).toContain('| b | — | skipped |');
+    expect(text).not.toContain('budget');
+  });
+
+  it('marks a unit stopped by the time budget', () => {
+    const text = runSummary(
+      {
+        timings: [{ name: 'a', seconds: 3, outcome: 'failure', timedOut: true }],
+        failed: ['a'],
+        skipped: ['b', 'c'],
+        totalSeconds: 3,
+        outOfTime: true,
+      },
+      '01',
+    );
+    expect(text).toContain('| a | 3 s | **stopped: out of time** |');
+    expect(text).toContain('The time budget ran out, so 2 units were skipped.');
   });
 });

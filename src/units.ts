@@ -23,14 +23,37 @@ export function parseList(value: string): string[] {
 }
 
 /** Turns a simple glob, where `*` matches any run of characters, into an anchored pattern. */
-function globToRegExp(glob: string): RegExp {
+export function globToRegExp(glob: string): RegExp {
   const escaped = glob.replace(/[.+^${}()|[\]\\?]/g, '\\$&').replace(/\*/g, '.*');
   return new RegExp(`^${escaped}$`);
 }
 
+export interface Exclusion {
+  readonly kept: string[];
+  readonly excluded: string[];
+  /** Patterns that matched no unit, such as an entry left behind by a renamed unit. */
+  readonly unmatched: string[];
+}
+
+/** Splits units into those kept and those an exclude pattern removed. */
+export function applyExclusions(names: readonly string[], patterns: readonly string[]): Exclusion {
+  const matchers = patterns.map((pattern) => ({ pattern, regExp: globToRegExp(pattern) }));
+  const used = new Set<string>();
+  const kept: string[] = [];
+  const excluded: string[] = [];
+  for (const name of names) {
+    const matching = matchers.filter((matcher) => matcher.regExp.test(name));
+    for (const matcher of matching) {
+      used.add(matcher.pattern);
+    }
+    (matching.length > 0 ? excluded : kept).push(name);
+  }
+  const unmatched = [...new Set(patterns)].filter((pattern) => !used.has(pattern));
+  return { kept, excluded, unmatched };
+}
+
 export function excludeUnits(names: readonly string[], patterns: readonly string[]): string[] {
-  const matchers = patterns.map(globToRegExp);
-  return names.filter((name) => !matchers.some((matcher) => matcher.test(name)));
+  return applyExclusions(names, patterns).kept;
 }
 
 /** Units are the suffixes of `package.json` scripts that start with the given prefix. */
@@ -66,17 +89,26 @@ export interface ResolveUnitsInput {
   readonly exclude: string;
 }
 
+export interface ResolvedUnits {
+  readonly units: string[];
+  /** Units an exclude pattern removed. */
+  readonly excluded: string[];
+  /** Exclude patterns that matched no unit. */
+  readonly unmatchedExcludes: string[];
+}
+
 /** Combines the explicit list and package.json discovery, removes exclusions, and validates. */
-export async function resolveUnits(input: ResolveUnitsInput): Promise<string[]> {
+export async function resolveUnits(input: ResolveUnitsInput): Promise<ResolvedUnits> {
   const names = new Set(parseList(input.units));
   if (input.packageJson.length > 0) {
     for (const name of await unitsFromPackageJson(input.packageJson, input.scriptPrefix)) {
       names.add(name);
     }
   }
-  const resolved = excludeUnits([...names], parseList(input.exclude)).sort();
-  for (const name of resolved) {
+  const { kept, excluded, unmatched } = applyExclusions([...names], parseList(input.exclude));
+  const units = kept.sort();
+  for (const name of units) {
     assertSafeUnitName(name);
   }
-  return resolved;
+  return { units, excluded: excluded.sort(), unmatchedExcludes: unmatched };
 }
