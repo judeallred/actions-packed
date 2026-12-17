@@ -104,12 +104,13 @@ jobs:
           done
 
   report:
-    needs: [run, budget]
+    needs: [plan, run, budget]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       actions: read
+      checks: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -119,24 +120,35 @@ jobs:
         with:
           mode: report
           pool: self-test
-          group-jobs: run (*)
+          # Job names hold spaces, commas, and parentheses, so each line is one pattern.
+          group-jobs: |
+            run (*)
       - id: stuck
         uses: ./
         with:
           mode: report
           pool: self-test-budget
-          group-jobs: budget
+          group-jobs: |
+            budget
       - name: Check the reports
         env:
           PASSING_FAILED: ${{ steps.passing.outputs.failed-units }}
           PASSING_FLAKY: ${{ steps.passing.outputs.flaky-units }}
           PASSING_JOBS: ${{ steps.passing.outputs.jobs-without-timings }}
+          PASSING_MATCHED: ${{ steps.passing.outputs.group-jobs-matched }}
+          GROUP_COUNT: ${{ needs.plan.outputs.group-count }}
           STUCK_FAILED: ${{ steps.stuck.outputs.failed-units }}
+          STUCK_MATCHED: ${{ steps.stuck.outputs.group-jobs-matched }}
         run: |
           test -z "$PASSING_FAILED" || { echo "::error::Passing pool reports failed units: $PASSING_FAILED"; exit 1; }
           test -z "$PASSING_FLAKY" || { echo "::error::Passing pool reports flaky units: $PASSING_FLAKY"; exit 1; }
           test "$PASSING_JOBS" = '[]' || { echo "::error::Passing pool reports jobs without timings: $PASSING_JOBS"; exit 1; }
-          test "$STUCK_FAILED" = stuck || { echo "::error::Budget pool reports '$STUCK_FAILED' failed, not 'stuck'"; exit 1; }
+          # The budget stopped `stuck` and skipped `never`, and a skipped unit has not passed.
+          test "$STUCK_FAILED" = "never stuck" || { echo "::error::Budget pool reports '$STUCK_FAILED' failed, not 'never stuck'"; exit 1; }
+          # The patterns must match the real packed job names: every planned group, and the budget
+          # job. A re-run adds the earlier attempts' jobs, hence at least.
+          test "$PASSING_MATCHED" -ge "$GROUP_COUNT" || { echo "::error::'run (*)' matched $PASSING_MATCHED jobs, fewer than $GROUP_COUNT"; exit 1; }
+          test "$STUCK_MATCHED" -ge 1 || { echo "::error::'budget' matched no job"; exit 1; }
 
   verify:
     needs: [plan, run]

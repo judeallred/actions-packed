@@ -89,10 +89,17 @@ export interface ResolveUnitsInput {
   readonly exclude: string;
 }
 
+/** Whether a name passes assertSafeUnitName. */
+export function isSafeUnitName(name: string): boolean {
+  return SAFE_UNIT_NAME.test(name);
+}
+
 export interface ResolvedUnits {
   readonly units: string[];
-  /** Units an exclude pattern removed. */
+  /** Units an exclude pattern removed, when their names are safe to show and output. */
   readonly excluded: string[];
+  /** Units an exclude pattern removed whose names run mode would refuse, so are not listed. */
+  readonly unsafeExcluded: string[];
   /** Exclude patterns that matched no unit. */
   readonly unmatchedExcludes: string[];
 }
@@ -110,5 +117,10 @@ export async function resolveUnits(input: ResolveUnitsInput): Promise<ResolvedUn
   for (const name of units) {
     assertSafeUnitName(name);
   }
-  return { units, excluded: excluded.sort(), unmatchedExcludes: unmatched };
+  return {
+    units,
+    excluded: excluded.filter(isSafeUnitName).sort(),
+    unsafeExcluded: excluded.filter((name) => !isSafeUnitName(name)).sort(),
+    unmatchedExcludes: unmatched,
+  };
 }

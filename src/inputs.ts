@@ -28,6 +28,18 @@ export function booleanInput(name: string, fallback: boolean): boolean {
   throw new Error(`Input ${name} must be true or false, got ${JSON.stringify(raw)}`);
 }
 
+/**
+ * An input of one entry per line, trimmed, with blank lines dropped. For values that may hold
+ * spaces or commas, such as job names.
+ */
+export function lineListInput(name: string): string[] {
+  return core
+    .getInput(name)
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+}
+
 export function describeError(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }

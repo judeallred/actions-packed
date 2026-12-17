@@ -1,8 +1,8 @@
 import * as core from '@actions/core';
 import { context } from '@actions/github';
 import { githubHistoryClient } from './github-history.js';
+import { lineListInput } from './inputs.js';
 import { analyzeAttempts, loadReport, reportSummary } from './report.js';
-import { parseList } from './units.js';
 
 /**
  * Report mode: read every attempt's timings for this run and pool, and report the units that
@@ -16,7 +16,8 @@ export async function reportStep(): Promise<void> {
       `GITHUB_RUN_ATTEMPT is not an attempt number: ${String(process.env.GITHUB_RUN_ATTEMPT)}`,
     );
   }
-  const jobPatterns = parseList(core.getInput('group-jobs'));
+  // One pattern per line: job names hold spaces and commas, such as `test (01, a + b)`.
+  const jobPatterns = lineListInput('group-jobs');
   const client = githubHistoryClient(core.getInput('token'), context.repo);
   const data = await loadReport(client, {
     runId: context.runId,
@@ -41,10 +42,16 @@ export async function reportStep(): Promise<void> {
       { title: 'Actions Packed flaky unit' },
     );
   }
-  for (const job of report.unrecordedJobs) {
+  for (const { job, result } of report.unrecordedJobs) {
     core.warning(
-      `${job.name} (attempt ${job.attempt}) ended ${job.conclusion} without uploading timings, so its units are unknown`,
+      `${JSON.stringify(job.name)} (attempt ${job.attempt}) ${result} without uploading timings, so its units are unknown`,
       { title: 'Actions Packed job without timings' },
+    );
+  }
+  if (jobPatterns.length > 0 && report.matchedJobs === 0) {
+    core.warning(
+      'group-jobs matches no job in this run, so jobs that left no timings cannot be found. Check the patterns against the job names, one pattern per line.',
+      { title: 'Actions Packed report' },
     );
   }
 
@@ -52,8 +59,9 @@ export async function reportStep(): Promise<void> {
   core.setOutput('failed-units', report.failing.map((unit) => unit.name).join(' '));
   core.setOutput(
     'jobs-without-timings',
-    JSON.stringify(report.unrecordedJobs.map((job) => job.name)),
+    JSON.stringify(report.unrecordedJobs.map(({ job }) => job.name)),
   );
+  core.setOutput('group-jobs-matched', report.matchedJobs);
   const summary = reportSummary(report, pool);
   core.info(summary);
   await core.summary.addRaw(summary).write();

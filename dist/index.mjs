@@ -5789,7 +5789,7 @@ var require_client_h1 = __commonJS({
       kResume,
       kHTTPContext
     } = require_symbols();
-    var constants3 = require_constants2();
+    var constants4 = require_constants2();
     var EMPTY_BUF = Buffer.alloc(0);
     var FastBuffer = Buffer[Symbol.species];
     var addListener = util3.addListener;
@@ -5864,7 +5864,7 @@ var require_client_h1 = __commonJS({
       constructor(client2, socket, { exports: exports3 }) {
         assert(Number.isFinite(client2[kMaxHeadersSize]) && client2[kMaxHeadersSize] > 0);
         this.llhttp = exports3;
-        this.ptr = this.llhttp.llhttp_alloc(constants3.TYPE.RESPONSE);
+        this.ptr = this.llhttp.llhttp_alloc(constants4.TYPE.RESPONSE);
         this.client = client2;
         this.socket = socket;
         this.timeout = null;
@@ -5959,11 +5959,11 @@ var require_client_h1 = __commonJS({
             currentBufferRef = null;
           }
           const offset = llhttp.llhttp_get_error_pos(this.ptr) - currentBufferPtr;
-          if (ret !== constants3.ERROR.OK) {
+          if (ret !== constants4.ERROR.OK) {
             const body2 = data.subarray(offset);
-            if (ret === constants3.ERROR.PAUSED_UPGRADE) {
+            if (ret === constants4.ERROR.PAUSED_UPGRADE) {
               this.onUpgrade(body2);
-            } else if (ret === constants3.ERROR.PAUSED) {
+            } else if (ret === constants4.ERROR.PAUSED) {
               this.paused = true;
               socket.unshift(body2);
             } else {
@@ -5986,10 +5986,10 @@ var require_client_h1 = __commonJS({
         } finally {
           currentParser = null;
         }
-        if (ret === constants3.ERROR.OK) {
+        if (ret === constants4.ERROR.OK) {
           return null;
         }
-        if (ret === constants3.ERROR.PAUSED || ret === constants3.ERROR.PAUSED_UPGRADE) {
+        if (ret === constants4.ERROR.PAUSED || ret === constants4.ERROR.PAUSED_UPGRADE) {
           this.paused = true;
           return null;
         }
@@ -6006,7 +6006,7 @@ var require_client_h1 = __commonJS({
           const len = new Uint8Array(llhttp.memory.buffer, ptr).indexOf(0);
           message = "Response does not match the HTTP/1.1 protocol (" + Buffer.from(llhttp.memory.buffer, ptr, len).toString() + ")";
         }
-        return new HTTPParserError(message, constants3.ERROR[ret], data);
+        return new HTTPParserError(message, constants4.ERROR[ret], data);
       }
       destroy() {
         assert(this.ptr != null);
@@ -6186,7 +6186,7 @@ var require_client_h1 = __commonJS({
           socket[kBlocking] = false;
           client2[kResume]();
         }
-        return pause ? constants3.ERROR.PAUSED : 0;
+        return pause ? constants4.ERROR.PAUSED : 0;
       }
       onBody(buf) {
         const { client: client2, socket, statusCode, maxResponseSize } = this;
@@ -6208,7 +6208,7 @@ var require_client_h1 = __commonJS({
         }
         this.bytesRead += buf.length;
         if (request2.onData(buf) === false) {
-          return constants3.ERROR.PAUSED;
+          return constants4.ERROR.PAUSED;
         }
       }
       onMessageComplete() {
@@ -6244,13 +6244,13 @@ var require_client_h1 = __commonJS({
         if (socket[kWriting]) {
           assert(client2[kRunning] === 0);
           util3.destroy(socket, new InformationalError("reset"));
-          return constants3.ERROR.PAUSED;
+          return constants4.ERROR.PAUSED;
         } else if (!shouldKeepAlive) {
           util3.destroy(socket, new InformationalError("reset"));
-          return constants3.ERROR.PAUSED;
+          return constants4.ERROR.PAUSED;
         } else if (socket[kReset] && client2[kRunning] === 0) {
           util3.destroy(socket, new InformationalError("reset"));
-          return constants3.ERROR.PAUSED;
+          return constants4.ERROR.PAUSED;
         } else if (client2[kPipelining] == null || client2[kPipelining] === 1) {
           setImmediate(() => client2[kResume]());
         } else {
@@ -28715,7 +28715,7 @@ var require_async = __commonJS({
 // node_modules/.pnpm/graceful-fs@4.2.12/node_modules/graceful-fs/polyfills.js
 var require_polyfills = __commonJS({
   "node_modules/.pnpm/graceful-fs@4.2.12/node_modules/graceful-fs/polyfills.js"(exports2, module) {
-    var constants3 = __require("constants");
+    var constants4 = __require("constants");
     var origCwd = process.cwd;
     var cwd = null;
     var platform2 = process.env.GRACEFUL_FS_PLATFORM || process.platform;
@@ -28739,7 +28739,7 @@ var require_polyfills = __commonJS({
     var chdir;
     module.exports = patch;
     function patch(fs8) {
-      if (constants3.hasOwnProperty("O_SYMLINK") && process.version.match(/^v0\.6\.[0-2]|^v0\.5\./)) {
+      if (constants4.hasOwnProperty("O_SYMLINK") && process.version.match(/^v0\.6\.[0-2]|^v0\.5\./)) {
         patchLchmod(fs8);
       }
       if (!fs8.lutimes) {
@@ -28841,7 +28841,7 @@ var require_polyfills = __commonJS({
         fs9.lchmod = function(path7, mode, callback) {
           fs9.open(
             path7,
-            constants3.O_WRONLY | constants3.O_SYMLINK,
+            constants4.O_WRONLY | constants4.O_SYMLINK,
             mode,
             function(err, fd) {
               if (err) {
@@ -28857,7 +28857,7 @@ var require_polyfills = __commonJS({
           );
         };
         fs9.lchmodSync = function(path7, mode) {
-          var fd = fs9.openSync(path7, constants3.O_WRONLY | constants3.O_SYMLINK, mode);
+          var fd = fs9.openSync(path7, constants4.O_WRONLY | constants4.O_SYMLINK, mode);
           var threw = true;
           var ret;
           try {
@@ -28877,9 +28877,9 @@ var require_polyfills = __commonJS({
         };
       }
       function patchLutimes(fs9) {
-        if (constants3.hasOwnProperty("O_SYMLINK") && fs9.futimes) {
+        if (constants4.hasOwnProperty("O_SYMLINK") && fs9.futimes) {
           fs9.lutimes = function(path7, at, mt, cb) {
-            fs9.open(path7, constants3.O_SYMLINK, function(er, fd) {
+            fs9.open(path7, constants4.O_SYMLINK, function(er, fd) {
               if (er) {
                 if (cb) cb(er);
                 return;
@@ -28892,7 +28892,7 @@ var require_polyfills = __commonJS({
             });
           };
           fs9.lutimesSync = function(path7, at, mt) {
-            var fd = fs9.openSync(path7, constants3.O_SYMLINK);
+            var fd = fs9.openSync(path7, constants4.O_SYMLINK);
             var ret;
             var threw = true;
             try {
@@ -44270,14 +44270,14 @@ var require_zip_archive_entry = __commonJS({
     var ArchiveEntry = require_archive_entry();
     var GeneralPurposeBit = require_general_purpose_bit();
     var UnixStat = require_unix_stat();
-    var constants3 = require_constants6();
+    var constants4 = require_constants6();
     var zipUtil = require_util11();
     var ZipArchiveEntry = module.exports = function(name) {
       if (!(this instanceof ZipArchiveEntry)) {
         return new ZipArchiveEntry(name);
       }
       ArchiveEntry.call(this);
-      this.platform = constants3.PLATFORM_FAT;
+      this.platform = constants4.PLATFORM_FAT;
       this.method = -1;
       this.name = null;
       this.size = 0;
@@ -44285,7 +44285,7 @@ var require_zip_archive_entry = __commonJS({
       this.gpb = new GeneralPurposeBit();
       this.crc = 0;
       this.time = -1;
-      this.minver = constants3.MIN_VERSION_INITIAL;
+      this.minver = constants4.MIN_VERSION_INITIAL;
       this.mode = -1;
       this.extra = null;
       this.exattr = 0;
@@ -44312,7 +44312,7 @@ var require_zip_archive_entry = __commonJS({
       return this.exattr;
     };
     ZipArchiveEntry.prototype.getExtra = function() {
-      return this.extra !== null ? this.extra : constants3.EMPTY;
+      return this.extra !== null ? this.extra : constants4.EMPTY;
     };
     ZipArchiveEntry.prototype.getGeneralPurposeBit = function() {
       return this.gpb;
@@ -44345,7 +44345,7 @@ var require_zip_archive_entry = __commonJS({
       return this.time !== -1 ? this.time : 0;
     };
     ZipArchiveEntry.prototype.getUnixMode = function() {
-      return this.platform !== constants3.PLATFORM_UNIX ? 0 : this.getExternalAttributes() >> constants3.SHORT_SHIFT & constants3.SHORT_MASK;
+      return this.platform !== constants4.PLATFORM_UNIX ? 0 : this.getExternalAttributes() >> constants4.SHORT_SHIFT & constants4.SHORT_MASK;
     };
     ZipArchiveEntry.prototype.getVersionNeededToExtract = function() {
       return this.minver;
@@ -44415,12 +44415,12 @@ var require_zip_archive_entry = __commonJS({
       this.time = zipUtil.dateToDos(time, forceLocalTime);
     };
     ZipArchiveEntry.prototype.setUnixMode = function(mode) {
-      mode |= this.isDirectory() ? constants3.S_IFDIR : constants3.S_IFREG;
+      mode |= this.isDirectory() ? constants4.S_IFDIR : constants4.S_IFREG;
       var extattr = 0;
-      extattr |= mode << constants3.SHORT_SHIFT | (this.isDirectory() ? constants3.S_DOS_D : constants3.S_DOS_A);
+      extattr |= mode << constants4.SHORT_SHIFT | (this.isDirectory() ? constants4.S_DOS_D : constants4.S_DOS_A);
       this.setExternalAttributes(extattr);
-      this.mode = mode & constants3.MODE_MASK;
-      this.platform = constants3.PLATFORM_UNIX;
+      this.mode = mode & constants4.MODE_MASK;
+      this.platform = constants4.PLATFORM_UNIX;
     };
     ZipArchiveEntry.prototype.setVersionNeededToExtract = function(minver) {
       this.minver = minver;
@@ -44432,7 +44432,7 @@ var require_zip_archive_entry = __commonJS({
       return (this.getUnixMode() & UnixStat.FILE_TYPE_FLAG) === UnixStat.LINK_FLAG;
     };
     ZipArchiveEntry.prototype.isZip64 = function() {
-      return this.csize > constants3.ZIP64_MAGIC || this.size > constants3.ZIP64_MAGIC;
+      return this.csize > constants4.ZIP64_MAGIC || this.size > constants4.ZIP64_MAGIC;
     };
   }
 });
@@ -44749,7 +44749,7 @@ var require_zip_archive_output_stream = __commonJS({
     var ArchiveOutputStream = require_archive_output_stream();
     var ZipArchiveEntry = require_zip_archive_entry();
     var GeneralPurposeBit = require_general_purpose_bit();
-    var constants3 = require_constants6();
+    var constants4 = require_constants6();
     var util3 = require_util12();
     var zipUtil = require_util11();
     var ZipArchiveOutputStream = module.exports = function(options) {
@@ -44785,21 +44785,21 @@ var require_zip_archive_output_stream = __commonJS({
     };
     ZipArchiveOutputStream.prototype._appendBuffer = function(ae, source, callback) {
       if (source.length === 0) {
-        ae.setMethod(constants3.METHOD_STORED);
+        ae.setMethod(constants4.METHOD_STORED);
       }
       var method = ae.getMethod();
-      if (method === constants3.METHOD_STORED) {
+      if (method === constants4.METHOD_STORED) {
         ae.setSize(source.length);
         ae.setCompressedSize(source.length);
         ae.setCrc(crc32.buf(source) >>> 0);
       }
       this._writeLocalFileHeader(ae);
-      if (method === constants3.METHOD_STORED) {
+      if (method === constants4.METHOD_STORED) {
         this.write(source);
         this._afterAppend(ae);
         callback(null, ae);
         return;
-      } else if (method === constants3.METHOD_DEFLATED) {
+      } else if (method === constants4.METHOD_DEFLATED) {
         this._smartStream(ae, callback).end(source);
         return;
       } else {
@@ -44809,7 +44809,7 @@ var require_zip_archive_output_stream = __commonJS({
     };
     ZipArchiveOutputStream.prototype._appendStream = function(ae, source, callback) {
       ae.getGeneralPurposeBit().useDataDescriptor(true);
-      ae.setVersionNeededToExtract(constants3.MIN_VERSION_DATA_DESCRIPTOR);
+      ae.setVersionNeededToExtract(constants4.MIN_VERSION_DATA_DESCRIPTOR);
       this._writeLocalFileHeader(ae);
       var smart = this._smartStream(ae, callback);
       source.once("error", function(err) {
@@ -44826,7 +44826,7 @@ var require_zip_archive_output_stream = __commonJS({
         o.zlib = {};
       }
       if (typeof o.zlib.level !== "number") {
-        o.zlib.level = constants3.ZLIB_BEST_SPEED;
+        o.zlib.level = constants4.ZLIB_BEST_SPEED;
       }
       o.forceZip64 = !!o.forceZip64;
       o.forceLocalTime = !!o.forceLocalTime;
@@ -44849,11 +44849,11 @@ var require_zip_archive_output_stream = __commonJS({
     };
     ZipArchiveOutputStream.prototype._normalizeEntry = function(ae) {
       if (ae.getMethod() === -1) {
-        ae.setMethod(constants3.METHOD_DEFLATED);
+        ae.setMethod(constants4.METHOD_DEFLATED);
       }
-      if (ae.getMethod() === constants3.METHOD_DEFLATED) {
+      if (ae.getMethod() === constants4.METHOD_DEFLATED) {
         ae.getGeneralPurposeBit().useDataDescriptor(true);
-        ae.setVersionNeededToExtract(constants3.MIN_VERSION_DATA_DESCRIPTOR);
+        ae.setVersionNeededToExtract(constants4.MIN_VERSION_DATA_DESCRIPTOR);
       }
       if (ae.getTime() === -1) {
         ae.setTime(/* @__PURE__ */ new Date(), this._archive.forceLocalTime);
@@ -44865,7 +44865,7 @@ var require_zip_archive_output_stream = __commonJS({
       };
     };
     ZipArchiveOutputStream.prototype._smartStream = function(ae, callback) {
-      var deflate = ae.getMethod() === constants3.METHOD_DEFLATED;
+      var deflate = ae.getMethod() === constants4.METHOD_DEFLATED;
       var process5 = deflate ? new DeflateCRC32Stream(this.options.zlib) : new CRC32Stream();
       var error2 = null;
       function handleStuff() {
@@ -44888,13 +44888,13 @@ var require_zip_archive_output_stream = __commonJS({
       var size = this._archive.centralLength;
       var offset = this._archive.centralOffset;
       if (this.isZip64()) {
-        records = constants3.ZIP64_MAGIC_SHORT;
-        size = constants3.ZIP64_MAGIC;
-        offset = constants3.ZIP64_MAGIC;
+        records = constants4.ZIP64_MAGIC_SHORT;
+        size = constants4.ZIP64_MAGIC;
+        offset = constants4.ZIP64_MAGIC;
       }
-      this.write(zipUtil.getLongBytes(constants3.SIG_EOCD));
-      this.write(constants3.SHORT_ZERO);
-      this.write(constants3.SHORT_ZERO);
+      this.write(zipUtil.getLongBytes(constants4.SIG_EOCD));
+      this.write(constants4.SHORT_ZERO);
+      this.write(constants4.SHORT_ZERO);
       this.write(zipUtil.getShortBytes(records));
       this.write(zipUtil.getShortBytes(records));
       this.write(zipUtil.getLongBytes(size));
@@ -44905,18 +44905,18 @@ var require_zip_archive_output_stream = __commonJS({
       this.write(comment);
     };
     ZipArchiveOutputStream.prototype._writeCentralDirectoryZip64 = function() {
-      this.write(zipUtil.getLongBytes(constants3.SIG_ZIP64_EOCD));
+      this.write(zipUtil.getLongBytes(constants4.SIG_ZIP64_EOCD));
       this.write(zipUtil.getEightBytes(44));
-      this.write(zipUtil.getShortBytes(constants3.MIN_VERSION_ZIP64));
-      this.write(zipUtil.getShortBytes(constants3.MIN_VERSION_ZIP64));
-      this.write(constants3.LONG_ZERO);
-      this.write(constants3.LONG_ZERO);
+      this.write(zipUtil.getShortBytes(constants4.MIN_VERSION_ZIP64));
+      this.write(zipUtil.getShortBytes(constants4.MIN_VERSION_ZIP64));
+      this.write(constants4.LONG_ZERO);
+      this.write(constants4.LONG_ZERO);
       this.write(zipUtil.getEightBytes(this._entries.length));
       this.write(zipUtil.getEightBytes(this._entries.length));
       this.write(zipUtil.getEightBytes(this._archive.centralLength));
       this.write(zipUtil.getEightBytes(this._archive.centralOffset));
-      this.write(zipUtil.getLongBytes(constants3.SIG_ZIP64_EOCD_LOC));
-      this.write(constants3.LONG_ZERO);
+      this.write(zipUtil.getLongBytes(constants4.SIG_ZIP64_EOCD_LOC));
+      this.write(constants4.LONG_ZERO);
       this.write(zipUtil.getEightBytes(this._archive.centralOffset + this._archive.centralLength));
       this.write(zipUtil.getLongBytes(1));
     };
@@ -44926,13 +44926,13 @@ var require_zip_archive_output_stream = __commonJS({
       var fileOffset = ae._offsets.file;
       var size = ae.getSize();
       var compressedSize = ae.getCompressedSize();
-      if (ae.isZip64() || fileOffset > constants3.ZIP64_MAGIC) {
-        size = constants3.ZIP64_MAGIC;
-        compressedSize = constants3.ZIP64_MAGIC;
-        fileOffset = constants3.ZIP64_MAGIC;
-        ae.setVersionNeededToExtract(constants3.MIN_VERSION_ZIP64);
+      if (ae.isZip64() || fileOffset > constants4.ZIP64_MAGIC) {
+        size = constants4.ZIP64_MAGIC;
+        compressedSize = constants4.ZIP64_MAGIC;
+        fileOffset = constants4.ZIP64_MAGIC;
+        ae.setVersionNeededToExtract(constants4.MIN_VERSION_ZIP64);
         var extraBuf = Buffer.concat([
-          zipUtil.getShortBytes(constants3.ZIP64_EXTRA_ID),
+          zipUtil.getShortBytes(constants4.ZIP64_EXTRA_ID),
           zipUtil.getShortBytes(24),
           zipUtil.getEightBytes(ae.getSize()),
           zipUtil.getEightBytes(ae.getCompressedSize()),
@@ -44940,8 +44940,8 @@ var require_zip_archive_output_stream = __commonJS({
         ], 28);
         ae.setExtra(extraBuf);
       }
-      this.write(zipUtil.getLongBytes(constants3.SIG_CFH));
-      this.write(zipUtil.getShortBytes(ae.getPlatform() << 8 | constants3.VERSION_MADEBY));
+      this.write(zipUtil.getLongBytes(constants4.SIG_CFH));
+      this.write(zipUtil.getShortBytes(ae.getPlatform() << 8 | constants4.VERSION_MADEBY));
       this.write(zipUtil.getShortBytes(ae.getVersionNeededToExtract()));
       this.write(gpb.encode());
       this.write(zipUtil.getShortBytes(method));
@@ -44959,7 +44959,7 @@ var require_zip_archive_output_stream = __commonJS({
       this.write(zipUtil.getShortBytes(name.length));
       this.write(zipUtil.getShortBytes(extra.length));
       this.write(zipUtil.getShortBytes(comment.length));
-      this.write(constants3.SHORT_ZERO);
+      this.write(constants4.SHORT_ZERO);
       this.write(zipUtil.getShortBytes(ae.getInternalAttributes()));
       this.write(zipUtil.getLongBytes(ae.getExternalAttributes()));
       this.write(zipUtil.getLongBytes(fileOffset));
@@ -44968,7 +44968,7 @@ var require_zip_archive_output_stream = __commonJS({
       this.write(comment);
     };
     ZipArchiveOutputStream.prototype._writeDataDescriptor = function(ae) {
-      this.write(zipUtil.getLongBytes(constants3.SIG_DD));
+      this.write(zipUtil.getLongBytes(constants4.SIG_DD));
       this.write(zipUtil.getLongBytes(ae.getCrc()));
       if (ae.isZip64()) {
         this.write(zipUtil.getEightBytes(ae.getCompressedSize()));
@@ -44985,22 +44985,22 @@ var require_zip_archive_output_stream = __commonJS({
       var extra = ae.getLocalFileDataExtra();
       if (ae.isZip64()) {
         gpb.useDataDescriptor(true);
-        ae.setVersionNeededToExtract(constants3.MIN_VERSION_ZIP64);
+        ae.setVersionNeededToExtract(constants4.MIN_VERSION_ZIP64);
       }
       if (gpb.usesUTF8ForNames()) {
         name = Buffer.from(name);
       }
       ae._offsets.file = this.offset;
-      this.write(zipUtil.getLongBytes(constants3.SIG_LFH));
+      this.write(zipUtil.getLongBytes(constants4.SIG_LFH));
       this.write(zipUtil.getShortBytes(ae.getVersionNeededToExtract()));
       this.write(gpb.encode());
       this.write(zipUtil.getShortBytes(method));
       this.write(zipUtil.getLongBytes(ae.getTimeDos()));
       ae._offsets.data = this.offset;
       if (gpb.usesDataDescriptor()) {
-        this.write(constants3.LONG_ZERO);
-        this.write(constants3.LONG_ZERO);
-        this.write(constants3.LONG_ZERO);
+        this.write(constants4.LONG_ZERO);
+        this.write(constants4.LONG_ZERO);
+        this.write(constants4.LONG_ZERO);
       } else {
         this.write(zipUtil.getLongBytes(ae.getCrc()));
         this.write(zipUtil.getLongBytes(ae.getCompressedSize()));
@@ -45016,7 +45016,7 @@ var require_zip_archive_output_stream = __commonJS({
       return this._archive.comment !== null ? this._archive.comment : "";
     };
     ZipArchiveOutputStream.prototype.isZip64 = function() {
-      return this._archive.forceZip64 || this._entries.length > constants3.ZIP64_MAGIC_SHORT || this._archive.centralLength > constants3.ZIP64_MAGIC || this._archive.centralOffset > constants3.ZIP64_MAGIC;
+      return this._archive.forceZip64 || this._entries.length > constants4.ZIP64_MAGIC_SHORT || this._archive.centralLength > constants4.ZIP64_MAGIC || this._archive.centralOffset > constants4.ZIP64_MAGIC;
     };
     ZipArchiveOutputStream.prototype.setComment = function(comment) {
       this._archive.comment = comment;
@@ -47362,7 +47362,7 @@ var require_extract = __commonJS({
 // node_modules/.pnpm/tar-stream@3.3.0_bare-buffer@3.7.4/node_modules/tar-stream/constants.js
 var require_constants7 = __commonJS({
   "node_modules/.pnpm/tar-stream@3.3.0_bare-buffer@3.7.4/node_modules/tar-stream/constants.js"(exports2, module) {
-    var constants3 = {
+    var constants4 = {
       // just for envs without fs
       S_IFMT: 61440,
       S_IFDIR: 16384,
@@ -47372,9 +47372,9 @@ var require_constants7 = __commonJS({
       S_IFLNK: 40960
     };
     try {
-      module.exports = __require("fs").constants || constants3;
+      module.exports = __require("fs").constants || constants4;
     } catch {
-      module.exports = constants3;
+      module.exports = constants4;
     }
   }
 });
@@ -47384,7 +47384,7 @@ var require_pack = __commonJS({
   "node_modules/.pnpm/tar-stream@3.3.0_bare-buffer@3.7.4/node_modules/tar-stream/pack.js"(exports2, module) {
     var { Readable: Readable7, Writable, getStreamError } = require_streamx();
     var b4a = require_b4a();
-    var constants3 = require_constants7();
+    var constants4 = require_constants7();
     var headers = require_headers2();
     var DMODE = 493;
     var FMODE = 420;
@@ -47587,16 +47587,16 @@ var require_pack = __commonJS({
       return new Pack(opts);
     };
     function modeToType(mode) {
-      switch (mode & constants3.S_IFMT) {
-        case constants3.S_IFBLK:
+      switch (mode & constants4.S_IFMT) {
+        case constants4.S_IFBLK:
           return "block-device";
-        case constants3.S_IFCHR:
+        case constants4.S_IFCHR:
           return "character-device";
-        case constants3.S_IFDIR:
+        case constants4.S_IFDIR:
           return "directory";
-        case constants3.S_IFIFO:
+        case constants4.S_IFIFO:
           return "fifo";
-        case constants3.S_IFLNK:
+        case constants4.S_IFLNK:
           return "symlink";
       }
       return "file";
@@ -59785,6 +59785,9 @@ function booleanInput(name, fallback) {
     return false;
   }
   throw new Error(`Input ${name} must be true or false, got ${JSON.stringify(raw)}`);
+}
+function lineListInput(name) {
+  return getInput(name).split(/\r?\n/).map((line) => line.trim()).filter((line) => line.length > 0);
 }
 function describeError(error2) {
   return error2 instanceof Error ? error2.message : String(error2);
@@ -103791,13 +103794,15 @@ function githubHistoryClient(token, repository) {
         conclusion: job.conclusion
       }));
     },
-    async attemptConclusion(runId, attempt) {
-      const response = await octokit.rest.actions.getWorkflowRunAttempt({
+    async jobTimedOut(jobId) {
+      const annotations = await octokit.paginate(octokit.rest.checks.listAnnotations, {
         ...repository,
-        run_id: runId,
-        attempt_number: attempt
+        check_run_id: jobId,
+        per_page: 100
       });
-      return response.data.conclusion;
+      return annotations.some(
+        (annotation) => /exceeded the maximum execution time/i.test(annotation.message ?? "")
+      );
     },
     async listArtifacts(runId) {
       const response = await artifacts.listArtifacts({ findBy: findBy(runId) });
@@ -103900,6 +103905,9 @@ function parseTimingRecord(text) {
   if (record.job !== void 0 && typeof record.job !== "string") {
     throw new Error("Timing record has a malformed job");
   }
+  if (record.skipped !== void 0 && !(Array.isArray(record.skipped) && record.skipped.every((name) => typeof name === "string"))) {
+    throw new Error("Timing record has malformed skipped units");
+  }
   return {
     version: 1,
     pool: record.pool,
@@ -103907,7 +103915,8 @@ function parseTimingRecord(text) {
     units: record.units.map(unitTiming),
     ...typeof record.runner === "string" ? { runner: record.runner } : {},
     ...typeof record.attempt === "number" ? { attempt: record.attempt } : {},
-    ...typeof record.job === "string" ? { job: record.job } : {}
+    ...typeof record.job === "string" ? { job: record.job } : {},
+    ...Array.isArray(record.skipped) && record.skipped.length > 0 ? { skipped: record.skipped } : {}
   };
 }
 function runSamples(records) {
@@ -104757,6 +104766,9 @@ async function unitsFromPackageJson(path7, prefix2) {
   }
   return unitsFromScripts(scripts, prefix2);
 }
+function isSafeUnitName(name) {
+  return SAFE_UNIT_NAME.test(name);
+}
 async function resolveUnits(input) {
   const names = new Set(parseList(input.units));
   if (input.packageJson.length > 0) {
@@ -104769,17 +104781,28 @@ async function resolveUnits(input) {
   for (const name of units) {
     assertSafeUnitName(name);
   }
-  return { units, excluded: excluded.sort(), unmatchedExcludes: unmatched };
+  return {
+    units,
+    excluded: excluded.filter(isSafeUnitName).sort(),
+    unsafeExcluded: excluded.filter((name) => !isSafeUnitName(name)).sort(),
+    unmatchedExcludes: unmatched
+  };
 }
 
 // src/plan-step.ts
 async function planStep() {
-  const { units, excluded, unmatchedExcludes } = await resolveUnits({
+  const { units, excluded, unsafeExcluded, unmatchedExcludes } = await resolveUnits({
     units: getInput("units"),
     packageJson: getInput("package-json"),
     scriptPrefix: getInput("script-prefix"),
     exclude: getInput("exclude")
   });
+  if (unsafeExcluded.length > 0) {
+    warning(
+      `exclude left out ${unsafeExcluded.length} name${unsafeExcluded.length === 1 ? "" : "s"} that could never be units, such as ${JSON.stringify(unsafeExcluded[0])}. They are not listed in excluded-units.`,
+      { title: "Actions Packed exclude" }
+    );
+  }
   for (const pattern of unmatchedExcludes) {
     warning(
       `The exclude pattern ${JSON.stringify(pattern)} matches no unit. Remove it if the unit it named is gone.`,
@@ -104903,6 +104926,27 @@ function attemptFromArtifactName(name) {
   const match = /-(\d+)$/.exec(name);
   return match ? Number(match[1]) : void 0;
 }
+function unsafeName(record) {
+  for (const name of [...record.units.map((unit) => unit.name), ...record.skipped ?? []]) {
+    try {
+      assertSafeUnitName(name);
+    } catch {
+      return name;
+    }
+  }
+  return void 0;
+}
+function jobsWithoutRecords(records, jobs, jobPatterns) {
+  const matchers = jobPatterns.map(globToRegExp);
+  const recorded = new Set(
+    records.flatMap(
+      ({ attempt, record }) => record.runner ? [`${attempt}\0${record.runner}`] : []
+    )
+  );
+  return jobs.filter(
+    (job) => job.status === "completed" && (job.conclusion === "failure" || job.conclusion === "cancelled") && matchers.some((matcher) => matcher.test(job.name)) && !(job.runner && recorded.has(`${job.attempt}\0${job.runner}`))
+  );
+}
 async function loadReport(client2, options) {
   const warnings = [];
   const prefix2 = timingArtifactPoolPrefix(options.pool);
@@ -104915,29 +104959,37 @@ async function loadReport(client2, options) {
     warnings.push(`Could not list this run's artifacts: ${describeError(error2)}`);
   }
   const read = await mapWithConcurrency(artifacts, options.concurrency, async (artifact) => {
-    const records = [];
+    const records2 = [];
     try {
       for (const text of await client2.readArtifact(options.runId, artifact.id)) {
         const record = parseTimingRecord(text);
-        const attempt = record.attempt ?? attemptFromArtifactName(artifact.name);
         if (record.pool !== options.pool) {
           continue;
         }
+        const attempt = record.attempt ?? attemptFromArtifactName(artifact.name);
         if (attempt === void 0) {
           warnings.push(
             `Skipped artifact ${artifact.name}: it does not say which attempt wrote it`
           );
           continue;
         }
-        records.push({ attempt, record });
+        const unsafe = unsafeName(record);
+        if (unsafe !== void 0) {
+          warnings.push(
+            `Skipped artifact ${artifact.name}: it names a unit run mode would not run, ${JSON.stringify(unsafe)}`
+          );
+          continue;
+        }
+        records2.push({ attempt, record });
       }
     } catch (error2) {
       warnings.push(`Skipped artifact ${artifact.name}: ${describeError(error2)}`);
     }
-    return records;
+    return records2;
   });
+  const records = read.flat();
   const attempts = Array.from({ length: options.attempt }, (_2, index) => index + 1);
-  const jobs = await mapWithConcurrency(attempts, options.concurrency, async (attempt) => {
+  const listed = await mapWithConcurrency(attempts, options.concurrency, async (attempt) => {
     try {
       return await client2.listAttemptJobs(options.runId, attempt);
     } catch (error2) {
@@ -104945,78 +104997,109 @@ async function loadReport(client2, options) {
       return [];
     }
   });
-  const attemptConclusions = /* @__PURE__ */ new Map();
-  await mapWithConcurrency(attempts.slice(0, -1), options.concurrency, async (attempt) => {
+  const jobs = listed.flat();
+  const cancelled = jobsWithoutRecords(records, jobs, options.jobPatterns).filter(
+    (job) => job.conclusion === "cancelled"
+  );
+  const cancelReasons = /* @__PURE__ */ new Map();
+  const unreadable = [];
+  await mapWithConcurrency(cancelled, options.concurrency, async (job) => {
     try {
-      attemptConclusions.set(attempt, await client2.attemptConclusion(options.runId, attempt));
+      cancelReasons.set(job.id, await client2.jobTimedOut(job.id) ? "timed-out" : "cancelled");
     } catch (error2) {
-      warnings.push(`Could not read how attempt ${attempt} ended: ${describeError(error2)}`);
+      cancelReasons.set(job.id, "unknown");
+      unreadable.push(describeError(error2));
     }
   });
-  return { records: read.flat(), jobs: jobs.flat(), attemptConclusions, warnings };
+  if (unreadable.length > 0) {
+    warnings.push(
+      `Could not read the annotations of ${unreadable.length} cancelled job${unreadable.length === 1 ? "" : "s"} (${unreadable[0]}), so each is listed as a timeout or a cancellation. Give the job \`checks: read\` to tell them apart.`
+    );
+  }
+  return { records, jobs, cancelReasons, warnings };
 }
+var SEVERITY = { success: 0, skipped: 1, failure: 2 };
 function analyzeAttempts(data, options) {
   const jobUrl = (attempt, runner) => {
     const matches = runner ? data.jobs.filter((job) => job.attempt === attempt && job.runner === runner) : [];
     return matches.length === 1 && matches[0] ? matches[0].url : `${options.runUrl}/attempts/${attempt}`;
   };
   const byUnit = /* @__PURE__ */ new Map();
+  const add = (name, entry) => {
+    const list = byUnit.get(name) ?? [];
+    list.push(entry);
+    byUnit.set(name, list);
+  };
   for (const { attempt, record } of data.records) {
+    const url2 = jobUrl(attempt, record.runner);
     for (const unit of record.units) {
-      const list = byUnit.get(unit.name) ?? [];
-      list.push({
+      add(unit.name, {
         attempt,
         outcome: unit.outcome,
         timedOut: unit.timedOut === true,
         group: record.group,
-        url: jobUrl(attempt, record.runner)
+        url: url2
       });
-      byUnit.set(unit.name, list);
+    }
+    for (const name of record.skipped ?? []) {
+      add(name, { attempt, outcome: "skipped", timedOut: false, group: record.group, url: url2 });
     }
   }
   const flaky = [];
   const failing = [];
   for (const [name, list] of [...byUnit.entries()].sort(([a], [b]) => a.localeCompare(b))) {
     const attempts = [...list].sort(
-      (a, b) => a.attempt - b.attempt || (a.outcome === b.outcome ? 0 : a.outcome === "failure" ? 1 : -1)
+      (a, b) => a.attempt - b.attempt || SEVERITY[a.outcome] - SEVERITY[b.outcome]
     );
     const latest = attempts[attempts.length - 1];
     if (!latest) {
       continue;
     }
-    if (latest.outcome === "failure") {
+    if (latest.outcome !== "success") {
       failing.push({ name, attempts });
     } else if (attempts.some((a) => a.outcome === "failure" && a.attempt < latest.attempt)) {
       flaky.push({ name, attempts });
     }
   }
+  const unrecordedJobs = [];
+  for (const job of jobsWithoutRecords(data.records, data.jobs, options.jobPatterns)) {
+    if (job.conclusion === "failure") {
+      unrecordedJobs.push({ job, result: "failed" });
+      continue;
+    }
+    const reason = data.cancelReasons.get(job.id) ?? "unknown";
+    if (reason === "timed-out") {
+      unrecordedJobs.push({ job, result: "timed out" });
+    } else if (reason === "unknown") {
+      unrecordedJobs.push({ job, result: "cancelled: timeout or run cancelled" });
+    }
+  }
   const matchers = options.jobPatterns.map(globToRegExp);
-  const recorded = new Set(
-    data.records.flatMap(
-      ({ attempt, record }) => record.runner ? [`${attempt}\0${record.runner}`] : []
-    )
-  );
-  const unrecordedJobs = data.jobs.filter(
-    (job) => job.status === "completed" && matchers.some((matcher) => matcher.test(job.name)) && (job.conclusion === "failure" || // A job killed by its timeout-minutes ends cancelled, but so does every job of an
-    // attempt that was cancelled as a whole; only the first kind is worth reporting.
-    job.conclusion === "cancelled" && data.attemptConclusions.get(job.attempt) !== "cancelled") && !(job.runner && recorded.has(`${job.attempt}\0${job.runner}`))
-  );
   return {
     flaky,
     failing,
     unrecordedJobs,
+    matchedJobs: data.jobs.filter((job) => matchers.some((matcher) => matcher.test(job.name))).length,
     attempts: options.attempt,
     records: data.records.length
   };
 }
-function attemptLinks(attempts, outcome) {
-  return attempts.filter((a) => a.outcome === outcome).map(
-    (a) => `[attempt ${a.attempt}](${a.url}) (group ${a.group}${a.timedOut ? ", out of time" : ""})`
-  ).join(", ");
+function tableCell(text) {
+  return text.replace(/[\r\n]+/g, " ").replace(/[\\|`[\]]/g, (character) => `\\${character}`);
+}
+function attemptLinks(attempts, outcomes) {
+  return attempts.filter((a) => outcomes.includes(a.outcome)).map((a) => {
+    const notes = [
+      `group ${tableCell(a.group)}`,
+      ...a.timedOut ? ["out of time"] : [],
+      ...a.outcome === "skipped" ? ["skipped"] : []
+    ];
+    return `[attempt ${a.attempt}](${a.url}) (${notes.join(", ")})`;
+  }).join(", ");
 }
 function reportSummary(report, pool) {
   const lines = [
-    `## \u{1F4E6} Actions Packed report for pool ${pool}`,
+    `## \u{1F4E6} Actions Packed report for pool ${tableCell(pool)}`,
     "",
     `Read ${report.records} timing record${report.records === 1 ? "" : "s"} from ${report.attempts === 1 ? "attempt 1" : `attempts 1 to ${report.attempts}`} of this run.`
   ];
@@ -105030,7 +105113,7 @@ function reportSummary(report, pool) {
       "| Unit | Failed on | Passed on |",
       "| --- | --- | --- |",
       ...report.flaky.map(
-        (unit) => `| ${unit.name} | ${attemptLinks(unit.attempts, "failure")} | ${attemptLinks(unit.attempts.slice(-1), "success")} |`
+        (unit) => `| ${tableCell(unit.name)} | ${attemptLinks(unit.attempts, ["failure"])} | ${attemptLinks(unit.attempts.slice(-1), ["success"])} |`
       )
     );
   }
@@ -105039,12 +105122,12 @@ function reportSummary(report, pool) {
       "",
       "### Failing units",
       "",
-      "These failed on the latest attempt that ran them.",
+      "These failed, or were skipped after the group ran out of time or failed fast, on the latest attempt that recorded them.",
       "",
-      "| Unit | Failed on |",
+      "| Unit | Failed or skipped on |",
       "| --- | --- |",
       ...report.failing.map(
-        (unit) => `| ${unit.name} | ${attemptLinks(unit.attempts, "failure")} |`
+        (unit) => `| ${tableCell(unit.name)} | ${attemptLinks(unit.attempts, ["failure", "skipped"])} |`
       )
     );
   }
@@ -105053,12 +105136,12 @@ function reportSummary(report, pool) {
       "",
       "### Jobs that left no timings",
       "",
-      "These packed jobs failed or were cancelled without uploading timings, so which of their units failed is unknown. A job that hit its `timeout-minutes` ends cancelled.",
+      "These packed jobs failed or timed out without uploading timings, so which of their units failed is unknown.",
       "",
       "| Job | Attempt | Result |",
       "| --- | --- | --- |",
       ...report.unrecordedJobs.map(
-        (job) => `| [${job.name}](${job.url}) | ${job.attempt} | ${job.conclusion ?? ""} |`
+        ({ job, result }) => `| [${tableCell(job.name)}](${job.url}) | ${job.attempt} | ${result} |`
       )
     );
   }
@@ -105078,7 +105161,7 @@ async function reportStep() {
       `GITHUB_RUN_ATTEMPT is not an attempt number: ${String(process.env.GITHUB_RUN_ATTEMPT)}`
     );
   }
-  const jobPatterns = parseList(getInput("group-jobs"));
+  const jobPatterns = lineListInput("group-jobs");
   const client2 = githubHistoryClient(getInput("token"), context2.repo);
   const data = await loadReport(client2, {
     runId: context2.runId,
@@ -105102,18 +105185,25 @@ async function reportStep() {
       { title: "Actions Packed flaky unit" }
     );
   }
-  for (const job of report.unrecordedJobs) {
+  for (const { job, result } of report.unrecordedJobs) {
     warning(
-      `${job.name} (attempt ${job.attempt}) ended ${job.conclusion} without uploading timings, so its units are unknown`,
+      `${JSON.stringify(job.name)} (attempt ${job.attempt}) ${result} without uploading timings, so its units are unknown`,
       { title: "Actions Packed job without timings" }
+    );
+  }
+  if (jobPatterns.length > 0 && report.matchedJobs === 0) {
+    warning(
+      "group-jobs matches no job in this run, so jobs that left no timings cannot be found. Check the patterns against the job names, one pattern per line.",
+      { title: "Actions Packed report" }
     );
   }
   setOutput("flaky-units", report.flaky.map((unit) => unit.name).join(" "));
   setOutput("failed-units", report.failing.map((unit) => unit.name).join(" "));
   setOutput(
     "jobs-without-timings",
-    JSON.stringify(report.unrecordedJobs.map((job) => job.name))
+    JSON.stringify(report.unrecordedJobs.map(({ job }) => job.name))
   );
+  setOutput("group-jobs-matched", report.matchedJobs);
   const summary2 = reportSummary(report, pool);
   info(summary2);
   await summary.addRaw(summary2).write();
@@ -105126,84 +105216,118 @@ import { join as join5 } from "node:path";
 
 // src/process.ts
 import { spawn as spawn2 } from "node:child_process";
+import { constants as constants3 } from "node:os";
 var STOP_GRACE_MS = 5e3;
-function groupAlive(pid) {
-  try {
-    process.kill(-pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-}
-function signalGroup(pid, signal) {
-  try {
-    process.kill(-pid, signal);
-  } catch {
-  }
-}
+var KILL_WAIT_MS = 2e3;
 var sleep = (ms) => new Promise((resolve3) => setTimeout(resolve3, ms));
-function runStoppable(file, args, options) {
+function groupAlive(pid, kill = process.kill) {
+  try {
+    kill(-pid, 0);
+    return true;
+  } catch (error2) {
+    return error2.code !== "ESRCH";
+  }
+}
+async function runStoppable(file, args, options) {
   const windows = process.platform === "win32";
-  return new Promise((resolve3, reject) => {
-    const child2 = spawn2(file, args, {
-      env: options.env,
-      ...options.cwd ? { cwd: options.cwd } : {},
-      stdio: "inherit",
-      // A detached child leads a new process group on POSIX systems.
-      detached: !windows
-    });
-    let stopped = false;
-    let stopping;
-    const forward = (signal) => () => {
-      if (child2.pid !== void 0 && !windows) {
-        signalGroup(child2.pid, signal);
-      }
-    };
-    const onInt = forward("SIGINT");
-    const onTerm = forward("SIGTERM");
+  const kill = options.kill ?? process.kill;
+  const child2 = spawn2(file, args, {
+    env: options.env,
+    ...options.cwd ? { cwd: options.cwd } : {},
+    stdio: "inherit",
+    // A detached child leads a new process group on POSIX systems.
+    detached: !windows
+  });
+  const exited = new Promise((resolve3, reject) => {
+    child2.on(
+      "exit",
+      (code, signal) => resolve3(code ?? 128 + (signal ? constants3.signals[signal] : 1))
+    );
+    child2.on("error", reject);
+  });
+  const pid = child2.pid;
+  if (pid === void 0) {
+    return { code: await exited, stopped: false };
+  }
+  let reason;
+  let wake = () => {
+  };
+  const stopRequested = new Promise((resolve3) => {
+    wake = resolve3;
+  });
+  const request2 = (why) => {
+    if (reason === void 0) {
+      reason = why;
+      wake();
+    }
+  };
+  const timer = setTimeout(() => request2("timeout"), Math.max(0, options.timeoutMs));
+  const onInt = () => request2("SIGINT");
+  const onTerm = () => request2("SIGTERM");
+  if (!windows) {
     process.on("SIGINT", onInt);
     process.on("SIGTERM", onTerm);
-    const stop = async (pid) => {
-      if (windows) {
-        await new Promise((done) => {
-          spawn2("taskkill", ["/pid", String(pid), "/T", "/F"], { stdio: "ignore" }).on("exit", () => done()).on("error", () => done());
-        });
-        return;
-      }
-      signalGroup(pid, "SIGTERM");
-      const deadline = Date.now() + (options.graceMs ?? STOP_GRACE_MS);
-      while (groupAlive(pid) && Date.now() < deadline) {
-        await sleep(100);
-      }
-      signalGroup(pid, "SIGKILL");
-    };
-    const timer = setTimeout(
-      () => {
-        if (child2.pid === void 0) {
-          return;
-        }
-        stopped = true;
-        stopping = stop(child2.pid);
-      },
-      Math.max(0, options.timeoutMs)
-    );
-    const cleanUp = () => {
-      clearTimeout(timer);
-      process.off("SIGINT", onInt);
-      process.off("SIGTERM", onTerm);
-    };
-    child2.on("error", (error2) => {
-      cleanUp();
-      reject(error2);
-    });
-    child2.on("exit", (code) => {
-      cleanUp();
-      void (stopping ?? Promise.resolve()).then(() => resolve3({ code: code ?? 1, stopped }));
-    });
+  }
+  try {
+    const first = await Promise.race([exited, stopRequested.then(() => void 0)]);
+    if (first !== void 0) {
+      return { code: first, stopped: false };
+    }
+    const why = reason;
+    const gone = windows ? await taskkill(pid) : await stopGroup(pid, why === "timeout" ? "SIGTERM" : why, kill, options);
+    const killWaitMs = options.killWaitMs ?? KILL_WAIT_MS;
+    const code = await Promise.race([exited, sleep(killWaitMs).then(() => void 0)]);
+    const abandoned = !gone || code === void 0;
+    if (why !== "timeout") {
+      return {
+        code: code ?? 1,
+        stopped: false,
+        interrupted: why,
+        ...abandoned ? { abandoned } : {}
+      };
+    }
+    return { code: code ?? 1, stopped: code !== 0, ...abandoned ? { abandoned } : {} };
+  } finally {
+    clearTimeout(timer);
+    process.off("SIGINT", onInt);
+    process.off("SIGTERM", onTerm);
+  }
+}
+async function stopGroup(pid, first, kill, options) {
+  const signal = (name) => {
+    try {
+      kill(-pid, name);
+    } catch {
+    }
+  };
+  const waitUntilGone = async (ms) => {
+    const deadline = Date.now() + ms;
+    while (groupAlive(pid, kill) && Date.now() < deadline) {
+      await sleep(50);
+    }
+    return !groupAlive(pid, kill);
+  };
+  signal(first);
+  if (await waitUntilGone(options.graceMs ?? STOP_GRACE_MS)) {
+    return true;
+  }
+  signal("SIGKILL");
+  return waitUntilGone(options.killWaitMs ?? KILL_WAIT_MS);
+}
+function taskkill(pid) {
+  return new Promise((resolve3) => {
+    spawn2("taskkill", ["/pid", String(pid), "/T", "/F"], { stdio: "ignore" }).on("exit", (code) => resolve3(code === 0)).on("error", () => resolve3(false));
   });
+}
+function exitForSignal(signal) {
+  process.removeAllListeners(signal);
+  process.kill(process.pid, signal);
+  process.exit(128 + constants3.signals[signal]);
 }
 
 // src/run.ts
+var MAX_BUDGET_SECONDS = 2147483;
+var MIN_START_MS = 1e3;
 function renderCommand(template, unit) {
   assertSafeUnitName(unit);
   return template.replaceAll("{unit}", unit);
@@ -105216,7 +105340,13 @@ async function runUnits(options, deps) {
     unit,
     command: renderCommand(options.command, unit)
   }));
-  const budgetMs = (options.budgetSeconds ?? 0) > 0 ? (options.budgetSeconds ?? 0) * 1e3 : 0;
+  const budgetSeconds = options.budgetSeconds ?? 0;
+  if (!(budgetSeconds <= MAX_BUDGET_SECONDS)) {
+    throw new Error(
+      `time-budget-seconds must be at most ${MAX_BUDGET_SECONDS} (about 24 days), got ${budgetSeconds}`
+    );
+  }
+  const budgetMs = budgetSeconds > 0 ? budgetSeconds * 1e3 : 0;
   const timings = [];
   const failed = [];
   const skipped = [];
@@ -105224,7 +105354,7 @@ async function runUnits(options, deps) {
   const begun = deps.now();
   for (const { unit, command } of commands) {
     const remainingMs = budgetMs > 0 ? budgetMs - (deps.now() - begun) : void 0;
-    if (remainingMs !== void 0 && remainingMs <= 0) {
+    if (remainingMs !== void 0 && remainingMs < MIN_START_MS) {
       outOfTime = true;
     }
     if (outOfTime || options.failFast && failed.length > 0) {
@@ -105239,6 +105369,16 @@ async function runUnits(options, deps) {
     } finally {
       deps.endGroup();
     }
+    if (result.interrupted) {
+      return {
+        timings,
+        failed,
+        skipped,
+        totalSeconds: sumSeconds(timings),
+        outOfTime,
+        interrupted: result.interrupted
+      };
+    }
     const seconds = Math.round((deps.now() - started) / 100) / 10;
     const timing = result.stopped ? { name: unit, seconds, outcome: "failure", timedOut: true } : { name: unit, seconds, outcome: result.code === 0 ? "success" : "failure" };
     timings.push(timing);
@@ -105250,9 +105390,9 @@ async function runUnits(options, deps) {
       deps.unitFailed(timing);
     }
   }
-  const totalSeconds = Math.round(timings.reduce((sum, t) => sum + t.seconds, 0) * 10) / 10;
-  return { timings, failed, skipped, totalSeconds, outOfTime };
+  return { timings, failed, skipped, totalSeconds: sumSeconds(timings), outOfTime };
 }
+var sumSeconds = (timings) => Math.round(timings.reduce((sum, t) => sum + t.seconds, 0) * 10) / 10;
 function failureMessage(timing, budgetSeconds) {
   return timing.timedOut ? `${timing.name} was stopped after ${timing.seconds} s because the group's time budget of ${budgetSeconds} s ran out` : `${timing.name} failed`;
 }
@@ -105296,7 +105436,7 @@ function runSummary(result, label, billing) {
     `Total: ${result.totalSeconds} s of work.`,
     ...result.outOfTime ? [
       "",
-      `The time budget ran out, so ${result.skipped.length === 1 ? "1 unit was" : `${result.skipped.length} units were`} skipped.`
+      result.skipped.length === 0 ? "The time budget ran out during the last unit." : `The time budget ran out, so ${result.skipped.length === 1 ? "1 unit was" : `${result.skipped.length} units were`} skipped.`
     ] : [],
     ...line ? ["", line] : []
   ];
@@ -105337,7 +105477,17 @@ async function runStep() {
           return { code, stopped: false };
         }
         info(`[command]${shell} ${[...shellArgs, line].join(" ")}`);
-        return runStoppable(shell, [...shellArgs, line], { ...options, timeoutMs: timeLimitMs });
+        const result2 = await runStoppable(shell, [...shellArgs, line], {
+          ...options,
+          timeoutMs: timeLimitMs
+        });
+        if (result2.abandoned) {
+          warning(
+            `Some processes of ${env.ACTIONS_PACKED_UNIT} could not be confirmed stopped, so they may still be running.`,
+            { title: "Actions Packed unit stop" }
+          );
+        }
+        return result2;
       },
       now: () => performance.now(),
       startGroup: (name) => startGroup(name),
@@ -105347,6 +105497,10 @@ async function runStep() {
       })
     }
   );
+  if (result.interrupted) {
+    info(`Received ${result.interrupted} while a unit ran, so stopping without reporting.`);
+    exitForSignal(result.interrupted);
+  }
   const warning2 = driftWarning({
     totalSeconds: result.totalSeconds,
     overheadSeconds: numberInput("overhead-seconds", 20),
@@ -105367,7 +105521,8 @@ async function runStep() {
       units: result.timings,
       ...runner ? { runner } : {},
       ...Number.isInteger(attempt) && attempt >= 1 ? { attempt } : {},
-      ...job ? { job } : {}
+      ...job ? { job } : {},
+      ...result.skipped.length > 0 ? { skipped: result.skipped } : {}
     };
     const directory = await mkdtemp2(join5(tmpdir2(), "actions-packed-"));
     const file = join5(directory, "timings.json");

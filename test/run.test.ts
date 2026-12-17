@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   driftWarning,
   failureMessage,
+  MAX_BUDGET_SECONDS,
   type RunDeps,
   renderCommand,
   runSummary,
@@ -9,7 +10,11 @@ import {
 } from '../src/run.js';
 import type { UnitTiming } from '../src/timings.js';
 
-function fakeDeps(durations: Record<string, number>, codes: Record<string, number> = {}) {
+function fakeDeps(
+  durations: Record<string, number>,
+  codes: Record<string, number> = {},
+  interruptedOn?: string,
+) {
   let clock = 0;
   const executed: { command: string; env: Record<string, string>; limit: number | undefined }[] =
     [];
@@ -22,6 +27,10 @@ function fakeDeps(durations: Record<string, number>, codes: Record<string, numbe
       const unit = env.ACTIONS_PACKED_UNIT ?? '';
       events.push(`start ${unit}`);
       const ms = (durations[unit] ?? 0) * 1000;
+      if (unit === interruptedOn) {
+        clock += ms;
+        return { code: 130, stopped: false, interrupted: 'SIGINT' as const };
+      }
       if (limit !== undefined && ms > limit) {
         clock += limit;
         return { code: 143, stopped: true };
@@ -141,6 +150,46 @@ describe('runUnits with a time budget', () => {
     expect(result).toMatchObject({ failed: [], skipped: [], outOfTime: false });
   });
 
+  it('skips a unit rather than start it with under a second of the budget left', async () => {
+    const { deps, executed } = fakeDeps({ a: 9.5, b: 1 });
+    const result = await runUnits(
+      { units: ['a', 'b'], command: '{unit}', failFast: false, budgetSeconds: 10 },
+      deps,
+    );
+    expect(executed.map((e) => e.env.ACTIONS_PACKED_UNIT)).toEqual(['a']);
+    expect(result).toMatchObject({ failed: [], skipped: ['b'], outOfTime: true });
+  });
+
+  it('rejects a budget too long for a timer, instead of stopping the first unit at once', async () => {
+    const { deps, executed } = fakeDeps({ a: 1 });
+    await expect(
+      runUnits(
+        { units: ['a'], command: '{unit}', failFast: false, budgetSeconds: MAX_BUDGET_SECONDS + 1 },
+        deps,
+      ),
+    ).rejects.toThrow(/at most 2147483/);
+    expect(executed).toEqual([]);
+    await expect(
+      runUnits(
+        { units: ['a'], command: '{unit}', failFast: false, budgetSeconds: MAX_BUDGET_SECONDS },
+        deps,
+      ),
+    ).resolves.toMatchObject({ failed: [] });
+  });
+
+  it('stops at an interruption without recording, reporting, or running anything more', async () => {
+    const { deps, executed, reported } = fakeDeps({ a: 1, b: 5, c: 1 }, {}, 'b');
+    const result = await runUnits(
+      { units: ['a', 'b', 'c'], command: '{unit}', failFast: false, budgetSeconds: 60 },
+      deps,
+    );
+    expect(result.interrupted).toBe('SIGINT');
+    expect(result.timings.map((t) => t.name)).toEqual(['a']);
+    expect(result.failed).toEqual([]);
+    expect(reported).toEqual([]);
+    expect(executed.map((e) => e.env.ACTIONS_PACKED_UNIT)).toEqual(['a', 'b']);
+  });
+
   it('names the budget in the annotation of a stopped unit', () => {
     expect(failureMessage({ name: 'b', seconds: 15, outcome: 'failure', timedOut: true }, 25)).toBe(
       "b was stopped after 15 s because the group's time budget of 25 s ran out",
@@ -188,5 +237,20 @@ describe('runSummary', () => {
     );
     expect(text).toContain('| a | 3 s | **stopped: out of time** |');
     expect(text).toContain('The time budget ran out, so 2 units were skipped.');
+  });
+
+  it('words it properly when the stopped unit was the last', () => {
+    const text = runSummary(
+      {
+        timings: [{ name: 'a', seconds: 3, outcome: 'failure', timedOut: true }],
+        failed: ['a'],
+        skipped: [],
+        totalSeconds: 3,
+        outOfTime: true,
+      },
+      '01',
+    );
+    expect(text).toContain('The time budget ran out during the last unit.');
+    expect(text).not.toContain('0 units');
   });
 });

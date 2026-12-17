@@ -257,12 +257,12 @@ Each failure gets an error annotation as soon as the unit fails, and the job fai
 
 ### `mode: report`
 
-| Input        | Default        | Description                                                               |
-| ------------ | -------------- | ------------------------------------------------------------------------- |
-| `group-jobs` |                | Names or `*` globs of the packed jobs, to list ones that left no timings. |
-| `token`      | `github.token` | Needs `actions: read`.                                                    |
+| Input        | Default        | Description                                                                                 |
+| ------------ | -------------- | ------------------------------------------------------------------------------------------- |
+| `group-jobs` |                | Names or `*` globs of the packed jobs, **one per line**, to list ones that left no timings. |
+| `token`      | `github.token` | Needs `actions: read`, and `checks: read` with `group-jobs`.                                |
 
-Outputs: `flaky-units`, `failed-units`, and `jobs-without-timings`.
+Outputs: `flaky-units`, `failed-units`, `jobs-without-timings`, and `group-jobs-matched`.
 
 ## Timeouts and the time budget
 
@@ -282,8 +282,10 @@ start.
 first unit's start. When it runs out, run mode stops the running unit, together with every process
 it started, such as a test runner's workers: SIGTERM to the unit's process group, then SIGKILL 5
 seconds later. That unit fails and is marked out of time, the units after it are skipped, and the
-step writes its annotations, summary, timing artifact, and outputs as usual before failing. Set
-the budget to the job's `timeout-minutes` less its setup time and a minute to spare for the upload:
+step writes its annotations, summary, timing artifact, and outputs as usual before failing. A unit
+is not started with less than a second of the budget left; it is skipped instead. The timing
+record lists skipped units, so report mode does not count them as passed. Set the budget to the
+job's `timeout-minutes` less its setup time and a minute to spare for the upload:
 
 ```yaml
 test:
@@ -298,7 +300,15 @@ test:
 ```
 
 A process that moves itself into a new session or process group, such as a daemon, escapes the
-stop. On Windows, the unit's process tree is stopped with `taskkill` instead.
+stop. When the unit's processes cannot be confirmed gone a few seconds after SIGKILL, run mode
+warns and reports anyway rather than waiting for the job's timeout. The budget can be at most
+2147483 seconds, about 24 days, the longest a timer can hold.
+
+Running each unit in its own process group means the signals the runner sends when the job is
+cancelled reach run mode, not the unit. Run mode passes them on, stops the unit, and then ends as
+the signal would have ended it, without recording, annotating, or uploading anything, so a
+cancellation is never reported as a failure. On Windows, the unit's process tree is stopped with
+`taskkill` on timeout, and cancellation is left to the runner.
 
 The plan does not suggest a `timeout-minutes` per group. A matrix entry's keys become part of the
 default job name, so adding one would rename existing jobs.
@@ -311,8 +321,9 @@ so the unit may land in a differently named group. Report mode reads the timings
 attempt of the current run uploaded and matches units by name, never by group or job:
 
 - **`flaky-units`**: units that failed on an earlier attempt and passed on a later one.
-- **`failed-units`**: units that failed on the latest attempt that ran them. After "Re-run failed
-  jobs", a unit whose group passed the first time keeps that result.
+- **`failed-units`**: units that failed on the latest attempt that recorded them, or that the time
+  budget or `fail-fast` skipped there. After "Re-run failed jobs", a unit whose group passed the
+  first time keeps that result.
 
 The job summary tables both, with a link to the job each failure ran in, and each flaky unit gets a
 warning annotation. Run it in a final job:
@@ -327,30 +338,37 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       actions: read # reads this run's timings and jobs
+      checks: read # tells a job that timed out from one that was cancelled
     steps:
       - id: report
         uses: judeallred/actions-packed@v3
         with:
           mode: report
-          group-jobs: "test *" # the packed jobs' names
+          group-jobs: | # the packed jobs' names, one pattern per line
+            test *
 ```
 
 It needs no checkout. Use the same `pool` as the plan and run steps.
 
 A job killed by its `timeout-minutes` uploads no timings, so its units are unknown. With
-`group-jobs` set, report mode also lists packed jobs, in any attempt, that ended `failure` or
-`cancelled` without a timing artifact. A job that hit its timeout ends `cancelled`, but so does
-every job of an attempt cancelled as a whole, by hand or by `concurrency`, so a `cancelled` job is
-listed only when its attempt did not end `cancelled`. Two limits follow from reading only the
-jobs API:
+`group-jobs` set, report mode also lists packed jobs, in any attempt, that failed or timed out
+without a timing artifact. Each line of `group-jobs` is one pattern, because job names hold spaces
+and commas: a matrix job without a `name:` is called something like `test (01, a + b, a b, 120)`,
+which `test (*)` matches. In a reusable workflow, each job's name starts with the calling job's
+name and `/`, such as `ci / test 01`, so the pattern must match that too. The
+`group-jobs-matched` output counts the jobs the patterns matched, and report mode warns when they
+match none.
 
-- A job cancelled by the matrix's own `fail-fast` is listed too, as if it had timed out. Use
-  `fail-fast: false` on packed jobs, as the quick start does.
-- The current attempt has not ended while the report runs, so its cancelled jobs are always
-  listed. `if: ${{ !cancelled() }}` keeps the report from running in a cancelled run.
+A job that hit its timeout ends `cancelled`, not `failure`, and so do jobs cancelled for other
+reasons: a run cancelled by hand or by workflow-level `concurrency`, a job replaced through
+job-level `concurrency`, and the other jobs of a matrix whose `fail-fast` stopped it. Report mode
+tells them apart by GitHub's annotation on a job that exceeded its maximum execution time, which
+it reads from the job's check run with `checks: read`. Without that permission, it lists every
+cancelled packed job as "cancelled: timeout or run cancelled", and warns once.
 
 A job is matched to its timings by runner name. On self-hosted runners, which run many jobs, a link
-can point to the attempt instead of the job.
+can point to the attempt instead of the job, and when a persistent runner ran two packed jobs in
+one attempt, one job's record can hide that the other uploaded none.
 
 ## Tuning
 

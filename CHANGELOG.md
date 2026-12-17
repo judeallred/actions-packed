@@ -8,22 +8,26 @@ All notable changes are recorded here. The project follows [Semantic Versioning]
 
 - `mode: report` reads the timings every attempt of the current run uploaded and outputs
   `flaky-units`, which failed on an earlier attempt and passed on a later one, and `failed-units`,
-  which failed on the latest attempt that ran them. Units are matched by name, so a unit that a
-  re-plan moved to another group is still found. The job summary links each failure to its job.
-  With `group-jobs`, it also lists packed jobs that failed or were cancelled without uploading
-  timings, such as a job killed by `timeout-minutes`. Needs `actions: read`.
+  which failed, or were skipped, on the latest attempt that recorded them. Units are matched by
+  name, so a unit that a re-plan moved to another group is still found. The job summary links each
+  failure to its job. With `group-jobs`, one pattern per line, it also lists packed jobs that failed
+  or hit `timeout-minutes` without uploading timings, and outputs how many jobs the patterns
+  matched. Needs `actions: read`, and `checks: read` to tell a timeout from a cancellation.
 - `time-budget-seconds` for `mode: run`. When the budget runs out, the running unit and every
   process it started are stopped, it fails and is marked out of time, the rest are skipped, and the
   step reports and uploads timings as usual before failing. Set it under the job's
-  `timeout-minutes` so a slow group fails with a report instead of being killed silently.
+  `timeout-minutes` so a slow group fails with a report instead of being killed silently. A job
+  cancelled while a unit runs ends without reporting the unit as failed.
 - Run mode's `skipped` output.
 - The plan's `excluded-units` output, and a line in the plan summary, list every unit `exclude`
   left out. The plan warns about an `exclude` pattern that matches no unit.
 - The plan's `pool-runs-last-30-days` output.
-- Timing records carry the run attempt and the workflow job ID, and mark a unit stopped by the
-  time budget with `timedOut`. All three are optional, and a stopped unit's outcome stays
-  `failure`, so plan steps of every 3.x release still read records written by this one, and this
-  one reads theirs.
+- Timing records carry the run attempt, the workflow job ID, and the units that were skipped, and
+  mark a unit stopped by the time budget with `timedOut`. All four are optional, and a stopped
+  unit's outcome stays `failure`, so plan steps of every 3.x release still read records written by
+  this one, and this one reads theirs.
+- The plan warns when `exclude` removes a name that could never be a unit, and leaves it out of
+  `excluded-units`.
 
 ### Changed
 

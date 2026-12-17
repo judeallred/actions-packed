@@ -2,7 +2,7 @@ import { mapWithConcurrency } from './history.js';
 import { describeError } from './inputs.js';
 import { timingArtifactPoolPrefix } from './naming.js';
 import { parseTimingRecord, type TimingRecord } from './timings.js';
-import { globToRegExp } from './units.js';
+import { assertSafeUnitName, globToRegExp } from './units.js';
 
 /** One job of one attempt of the current run, from the jobs API. */
 export interface AttemptJob {
@@ -21,8 +21,11 @@ export interface ReportClient {
   listArtifacts(runId: number): Promise<{ id: number; name: string }[]>;
   readArtifact(runId: number, artifactId: number): Promise<string[]>;
   listAttemptJobs(runId: number, attempt: number): Promise<AttemptJob[]>;
-  /** How an attempt ended, or null while it is still running. */
-  attemptConclusion(runId: number, attempt: number): Promise<string | null>;
+  /**
+   * Whether a job's check run carries GitHub's annotation for exceeding `timeout-minutes`. A job's
+   * ID is its check run's ID. Needs `checks: read`.
+   */
+  jobTimedOut(jobId: number): Promise<boolean>;
 }
 
 /** A timing record and the attempt that wrote it. */
@@ -41,10 +44,18 @@ export interface ReportOptions {
   readonly concurrency: number;
 }
 
+/**
+ * Why a packed job that left no timings was cancelled: it hit `timeout-minutes`, something else
+ * cancelled it (the run, `concurrency`, or the matrix's `fail-fast`), or its annotations could
+ * not be read to tell.
+ */
+export type CancelReason = 'timed-out' | 'cancelled' | 'unknown';
+
 export interface ReportData {
   readonly records: AttemptRecord[];
   readonly jobs: AttemptJob[];
-  readonly attemptConclusions: Map<number, string | null>;
+  /** For each cancelled packed job that left no timings, by job ID, why it was cancelled. */
+  readonly cancelReasons: Map<number, CancelReason>;
   readonly warnings: string[];
 }
 
@@ -57,9 +68,48 @@ export function attemptFromArtifactName(name: string): number | undefined {
   return match ? Number(match[1]) : undefined;
 }
 
+/** A unit name in a record that run mode would have refused, or undefined when all are safe. */
+function unsafeName(record: TimingRecord): string | undefined {
+  for (const name of [...record.units.map((unit) => unit.name), ...(record.skipped ?? [])]) {
+    try {
+      assertSafeUnitName(name);
+    } catch {
+      return name;
+    }
+  }
+  return undefined;
+}
+
 /**
- * Reads every attempt's timing records and jobs for the current run. Like history, every failure
- * is a warning: the report is information, and must not turn a passing run red.
+ * Packed jobs, matched by name, that failed or were cancelled and have no timing record from the
+ * same attempt and runner. A record names its runner, which on hosted runners is unique to a
+ * job; a self-hosted runner that ran two packed jobs in one attempt can hide one job's missing
+ * record behind the other's.
+ */
+export function jobsWithoutRecords(
+  records: readonly AttemptRecord[],
+  jobs: readonly AttemptJob[],
+  jobPatterns: readonly string[],
+): AttemptJob[] {
+  const matchers = jobPatterns.map(globToRegExp);
+  const recorded = new Set(
+    records.flatMap(({ attempt, record }) =>
+      record.runner ? [`${attempt}\u0000${record.runner}`] : [],
+    ),
+  );
+  return jobs.filter(
+    (job) =>
+      job.status === 'completed' &&
+      (job.conclusion === 'failure' || job.conclusion === 'cancelled') &&
+      matchers.some((matcher) => matcher.test(job.name)) &&
+      !(job.runner && recorded.has(`${job.attempt}\u0000${job.runner}`)),
+  );
+}
+
+/**
+ * Reads every attempt's timing records and jobs for the current run, and why each cancelled
+ * packed job without timings was cancelled. Like history, every failure is a warning: the report
+ * is information, and must not turn a passing run red.
  */
 export async function loadReport(
   client: ReportClient,
@@ -80,13 +130,21 @@ export async function loadReport(
     try {
       for (const text of await client.readArtifact(options.runId, artifact.id)) {
         const record = parseTimingRecord(text);
-        const attempt = record.attempt ?? attemptFromArtifactName(artifact.name);
         if (record.pool !== options.pool) {
           continue;
         }
+        const attempt = record.attempt ?? attemptFromArtifactName(artifact.name);
         if (attempt === undefined) {
           warnings.push(
             `Skipped artifact ${artifact.name}: it does not say which attempt wrote it`,
+          );
+          continue;
+        }
+        // Names reach the summary and the outputs, so hold them to the rule run mode enforces.
+        const unsafe = unsafeName(record);
+        if (unsafe !== undefined) {
+          warnings.push(
+            `Skipped artifact ${artifact.name}: it names a unit run mode would not run, ${JSON.stringify(unsafe)}`,
           );
           continue;
         }
@@ -97,9 +155,10 @@ export async function loadReport(
     }
     return records;
   });
+  const records = read.flat();
 
   const attempts = Array.from({ length: options.attempt }, (_, index) => index + 1);
-  const jobs = await mapWithConcurrency(attempts, options.concurrency, async (attempt) => {
+  const listed = await mapWithConcurrency(attempts, options.concurrency, async (attempt) => {
     try {
       return await client.listAttemptJobs(options.runId, attempt);
     } catch (error) {
@@ -107,22 +166,33 @@ export async function loadReport(
       return [];
     }
   });
-  const attemptConclusions = new Map<number, string | null>();
-  // The current attempt is still running, so only earlier attempts have a conclusion.
-  await mapWithConcurrency(attempts.slice(0, -1), options.concurrency, async (attempt) => {
+  const jobs = listed.flat();
+
+  const cancelled = jobsWithoutRecords(records, jobs, options.jobPatterns).filter(
+    (job) => job.conclusion === 'cancelled',
+  );
+  const cancelReasons = new Map<number, CancelReason>();
+  const unreadable: string[] = [];
+  await mapWithConcurrency(cancelled, options.concurrency, async (job) => {
     try {
-      attemptConclusions.set(attempt, await client.attemptConclusion(options.runId, attempt));
+      cancelReasons.set(job.id, (await client.jobTimedOut(job.id)) ? 'timed-out' : 'cancelled');
     } catch (error) {
-      warnings.push(`Could not read how attempt ${attempt} ended: ${describeError(error)}`);
+      cancelReasons.set(job.id, 'unknown');
+      unreadable.push(describeError(error));
     }
   });
-  return { records: read.flat(), jobs: jobs.flat(), attemptConclusions, warnings };
+  if (unreadable.length > 0) {
+    warnings.push(
+      `Could not read the annotations of ${unreadable.length} cancelled job${unreadable.length === 1 ? '' : 's'} (${unreadable[0]}), so each is listed as a timeout or a cancellation. Give the job \`checks: read\` to tell them apart.`,
+    );
+  }
+  return { records, jobs, cancelReasons, warnings };
 }
 
 /** One attempt's result for a unit. */
 export interface UnitAttempt {
   readonly attempt: number;
-  readonly outcome: 'success' | 'failure';
+  readonly outcome: 'success' | 'failure' | 'skipped';
   readonly timedOut: boolean;
   readonly group: string;
   /** The job that ran it, or the attempt when the job cannot be told apart. */
@@ -135,13 +205,22 @@ export interface UnitReport {
   readonly attempts: readonly UnitAttempt[];
 }
 
+/** A packed job that failed or was cancelled without uploading timings. */
+export interface UnrecordedJob {
+  readonly job: AttemptJob;
+  /** How it ended, as the summary shows it. */
+  readonly result: string;
+}
+
 export interface FlakyReport {
-  /** Failed on an earlier attempt and passed on the latest attempt that ran them. */
+  /** Failed on an earlier attempt and passed on the latest attempt that recorded them. */
   readonly flaky: readonly UnitReport[];
-  /** Failed on the latest attempt that ran them. */
+  /** Failed, or were skipped, on the latest attempt that recorded them. */
   readonly failing: readonly UnitReport[];
-  /** Packed jobs that failed, or were cancelled, without uploading timings, so their units are unknown. */
-  readonly unrecordedJobs: readonly AttemptJob[];
+  /** Packed jobs that failed or timed out without uploading timings, so their units are unknown. */
+  readonly unrecordedJobs: readonly UnrecordedJob[];
+  /** How many jobs, across every attempt, group-jobs matched. */
+  readonly matchedJobs: number;
   readonly attempts: number;
   readonly records: number;
 }
@@ -151,6 +230,9 @@ export interface AnalyzeOptions {
   readonly attempt: number;
   readonly jobPatterns: readonly string[];
 }
+
+/** Within one attempt, the worst result counts: a failure over a skip over a pass. */
+const SEVERITY = { success: 0, skipped: 1, failure: 2 } as const;
 
 /**
  * Finds flaky and failing units across a run's attempts. Units are matched by name only, never
@@ -168,80 +250,97 @@ export function analyzeAttempts(data: ReportData, options: AnalyzeOptions): Flak
   };
 
   const byUnit = new Map<string, UnitAttempt[]>();
+  const add = (name: string, entry: UnitAttempt) => {
+    const list = byUnit.get(name) ?? [];
+    list.push(entry);
+    byUnit.set(name, list);
+  };
   for (const { attempt, record } of data.records) {
+    const url = jobUrl(attempt, record.runner);
     for (const unit of record.units) {
-      const list = byUnit.get(unit.name) ?? [];
-      list.push({
+      add(unit.name, {
         attempt,
         outcome: unit.outcome,
         timedOut: unit.timedOut === true,
         group: record.group,
-        url: jobUrl(attempt, record.runner),
+        url,
       });
-      byUnit.set(unit.name, list);
+    }
+    for (const name of record.skipped ?? []) {
+      add(name, { attempt, outcome: 'skipped', timedOut: false, group: record.group, url });
     }
   }
 
   const flaky: UnitReport[] = [];
   const failing: UnitReport[] = [];
   for (const [name, list] of [...byUnit.entries()].sort(([a], [b]) => a.localeCompare(b))) {
-    // Oldest first; within an attempt, a failure sorts last so it counts as the attempt's result.
     const attempts = [...list].sort(
-      (a, b) =>
-        a.attempt - b.attempt || (a.outcome === b.outcome ? 0 : a.outcome === 'failure' ? 1 : -1),
+      (a, b) => a.attempt - b.attempt || SEVERITY[a.outcome] - SEVERITY[b.outcome],
     );
     const latest = attempts[attempts.length - 1];
     if (!latest) {
       continue;
     }
-    if (latest.outcome === 'failure') {
+    if (latest.outcome !== 'success') {
       failing.push({ name, attempts });
     } else if (attempts.some((a) => a.outcome === 'failure' && a.attempt < latest.attempt)) {
       flaky.push({ name, attempts });
     }
   }
 
-  const matchers = options.jobPatterns.map(globToRegExp);
-  const recorded = new Set(
-    data.records.flatMap(({ attempt, record }) =>
-      record.runner ? [`${attempt}\u0000${record.runner}`] : [],
-    ),
-  );
-  const unrecordedJobs = data.jobs.filter(
-    (job) =>
-      job.status === 'completed' &&
-      matchers.some((matcher) => matcher.test(job.name)) &&
-      (job.conclusion === 'failure' ||
-        // A job killed by its timeout-minutes ends cancelled, but so does every job of an
-        // attempt that was cancelled as a whole; only the first kind is worth reporting.
-        (job.conclusion === 'cancelled' &&
-          data.attemptConclusions.get(job.attempt) !== 'cancelled')) &&
-      !(job.runner && recorded.has(`${job.attempt}\u0000${job.runner}`)),
-  );
+  const unrecordedJobs: UnrecordedJob[] = [];
+  for (const job of jobsWithoutRecords(data.records, data.jobs, options.jobPatterns)) {
+    if (job.conclusion === 'failure') {
+      unrecordedJobs.push({ job, result: 'failed' });
+      continue;
+    }
+    const reason = data.cancelReasons.get(job.id) ?? 'unknown';
+    if (reason === 'timed-out') {
+      unrecordedJobs.push({ job, result: 'timed out' });
+    } else if (reason === 'unknown') {
+      unrecordedJobs.push({ job, result: 'cancelled: timeout or run cancelled' });
+    }
+    // A job cancelled for any other reason never failed, so it is not reported.
+  }
 
+  const matchers = options.jobPatterns.map(globToRegExp);
   return {
     flaky,
     failing,
     unrecordedJobs,
+    matchedJobs: data.jobs.filter((job) => matchers.some((matcher) => matcher.test(job.name)))
+      .length,
     attempts: options.attempt,
     records: data.records.length,
   };
 }
 
-function attemptLinks(attempts: readonly UnitAttempt[], outcome: 'success' | 'failure'): string {
+/** Text from a record or the jobs API, made safe for one Markdown table cell. */
+export function tableCell(text: string): string {
+  return text.replace(/[\r\n]+/g, ' ').replace(/[\\|`[\]]/g, (character) => `\\${character}`);
+}
+
+function attemptLinks(
+  attempts: readonly UnitAttempt[],
+  outcomes: readonly UnitAttempt['outcome'][],
+): string {
   return attempts
-    .filter((a) => a.outcome === outcome)
-    .map(
-      (a) =>
-        `[attempt ${a.attempt}](${a.url}) (group ${a.group}${a.timedOut ? ', out of time' : ''})`,
-    )
+    .filter((a) => outcomes.includes(a.outcome))
+    .map((a) => {
+      const notes = [
+        `group ${tableCell(a.group)}`,
+        ...(a.timedOut ? ['out of time'] : []),
+        ...(a.outcome === 'skipped' ? ['skipped'] : []),
+      ];
+      return `[attempt ${a.attempt}](${a.url}) (${notes.join(', ')})`;
+    })
     .join(', ');
 }
 
 /** A Markdown report for the job summary. */
 export function reportSummary(report: FlakyReport, pool: string): string {
   const lines = [
-    `## 📦 Actions Packed report for pool ${pool}`,
+    `## 📦 Actions Packed report for pool ${tableCell(pool)}`,
     '',
     `Read ${report.records} timing record${report.records === 1 ? '' : 's'} from ${report.attempts === 1 ? 'attempt 1' : `attempts 1 to ${report.attempts}`} of this run.`,
   ];
@@ -256,7 +355,7 @@ export function reportSummary(report: FlakyReport, pool: string): string {
       '| --- | --- | --- |',
       ...report.flaky.map(
         (unit) =>
-          `| ${unit.name} | ${attemptLinks(unit.attempts, 'failure')} | ${attemptLinks(unit.attempts.slice(-1), 'success')} |`,
+          `| ${tableCell(unit.name)} | ${attemptLinks(unit.attempts, ['failure'])} | ${attemptLinks(unit.attempts.slice(-1), ['success'])} |`,
       ),
     );
   }
@@ -265,12 +364,13 @@ export function reportSummary(report: FlakyReport, pool: string): string {
       '',
       '### Failing units',
       '',
-      'These failed on the latest attempt that ran them.',
+      'These failed, or were skipped after the group ran out of time or failed fast, on the latest attempt that recorded them.',
       '',
-      '| Unit | Failed on |',
+      '| Unit | Failed or skipped on |',
       '| --- | --- |',
       ...report.failing.map(
-        (unit) => `| ${unit.name} | ${attemptLinks(unit.attempts, 'failure')} |`,
+        (unit) =>
+          `| ${tableCell(unit.name)} | ${attemptLinks(unit.attempts, ['failure', 'skipped'])} |`,
       ),
     );
   }
@@ -279,12 +379,13 @@ export function reportSummary(report: FlakyReport, pool: string): string {
       '',
       '### Jobs that left no timings',
       '',
-      'These packed jobs failed or were cancelled without uploading timings, so which of their units failed is unknown. A job that hit its `timeout-minutes` ends cancelled.',
+      'These packed jobs failed or timed out without uploading timings, so which of their units failed is unknown.',
       '',
       '| Job | Attempt | Result |',
       '| --- | --- | --- |',
       ...report.unrecordedJobs.map(
-        (job) => `| [${job.name}](${job.url}) | ${job.attempt} | ${job.conclusion ?? ''} |`,
+        ({ job, result }) =>
+          `| [${tableCell(job.name)}](${job.url}) | ${job.attempt} | ${result} |`,
       ),
     );
   }

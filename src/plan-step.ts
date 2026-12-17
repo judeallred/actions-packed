@@ -18,12 +18,18 @@ import { parseList, resolveUnits } from './units.js';
 
 /** Plan mode: resolve units, read history, pack them, and output a matrix. */
 export async function planStep(): Promise<void> {
-  const { units, excluded, unmatchedExcludes } = await resolveUnits({
+  const { units, excluded, unsafeExcluded, unmatchedExcludes } = await resolveUnits({
     units: core.getInput('units'),
     packageJson: core.getInput('package-json'),
     scriptPrefix: core.getInput('script-prefix'),
     exclude: core.getInput('exclude'),
   });
+  if (unsafeExcluded.length > 0) {
+    core.warning(
+      `exclude left out ${unsafeExcluded.length} name${unsafeExcluded.length === 1 ? '' : 's'} that could never be units, such as ${JSON.stringify(unsafeExcluded[0])}. They are not listed in excluded-units.`,
+      { title: 'Actions Packed exclude' },
+    );
+  }
   for (const pattern of unmatchedExcludes) {
     core.warning(
       `The exclude pattern ${JSON.stringify(pattern)} matches no unit. Remove it if the unit it named is gone.`,

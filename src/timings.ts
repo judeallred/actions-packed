@@ -15,6 +15,11 @@ export interface TimingRecord {
   readonly attempt?: number;
   /** The workflow job's ID (its key under `jobs:`), from GITHUB_JOB. Absent before 3.1. */
   readonly job?: string;
+  /**
+   * Units of the group that did not run, because of fail-fast or the time budget. Absent when
+   * every unit ran, and before 3.1.
+   */
+  readonly skipped?: readonly string[];
 }
 
 export interface UnitTiming {
@@ -88,6 +93,12 @@ export function parseTimingRecord(text: string): TimingRecord {
   if (record.job !== undefined && typeof record.job !== 'string') {
     throw new Error('Timing record has a malformed job');
   }
+  if (
+    record.skipped !== undefined &&
+    !(Array.isArray(record.skipped) && record.skipped.every((name) => typeof name === 'string'))
+  ) {
+    throw new Error('Timing record has malformed skipped units');
+  }
   return {
     version: 1,
     pool: record.pool,
@@ -96,6 +107,9 @@ export function parseTimingRecord(text: string): TimingRecord {
     ...(typeof record.runner === 'string' ? { runner: record.runner } : {}),
     ...(typeof record.attempt === 'number' ? { attempt: record.attempt } : {}),
     ...(typeof record.job === 'string' ? { job: record.job } : {}),
+    ...(Array.isArray(record.skipped) && record.skipped.length > 0
+      ? { skipped: record.skipped as string[] }
+      : {}),
   };
 }
 

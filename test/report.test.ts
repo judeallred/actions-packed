@@ -7,6 +7,7 @@ import {
   type ReportClient,
   type ReportData,
   reportSummary,
+  tableCell,
 } from '../src/report.js';
 import type { TimingRecord, UnitTiming } from '../src/timings.js';
 
@@ -15,7 +16,7 @@ const runUrl = 'https://github.com/o/r/actions/runs/7';
 const record = (
   group: string,
   units: UnitTiming[],
-  extra: Partial<Pick<TimingRecord, 'runner' | 'attempt' | 'job'>> = {},
+  extra: Partial<Pick<TimingRecord, 'runner' | 'attempt' | 'job' | 'skipped'>> = {},
 ): TimingRecord => ({ version: 1, pool: 'default', group, units, ...extra });
 
 const pass = (name: string): UnitTiming => ({ name, seconds: 10, outcome: 'success' });
@@ -32,7 +33,7 @@ const job = (overrides: Partial<AttemptJob> & Pick<AttemptJob, 'id' | 'attempt'>
 const data = (overrides: Partial<ReportData>): ReportData => ({
   records: [],
   jobs: [],
-  attemptConclusions: new Map(),
+  cancelReasons: new Map(),
   warnings: [],
   ...overrides,
 });
@@ -139,49 +140,160 @@ describe('analyzeAttempts', () => {
   });
 });
 
-describe('analyzeAttempts on jobs that left no timings', () => {
-  const records = [{ attempt: 1, record: record('01', [fail('a')], { runner: 'r-recorded' }) }];
-  const jobs = [
-    // Failed, and its record names its runner: already reported through its units.
-    job({ id: 1, attempt: 1, name: 'test 01', runner: 'r-recorded', conclusion: 'failure' }),
-    // Hit timeout-minutes: GitHub reports that as cancelled, and it uploaded nothing.
-    job({ id: 2, attempt: 1, name: 'test 02', runner: 'r2', conclusion: 'cancelled' }),
-    // Failed before run mode could upload anything.
-    job({ id: 3, attempt: 1, name: 'test 03', runner: 'r3', conclusion: 'failure' }),
-    // Not a packed job.
-    job({ id: 4, attempt: 1, name: 'lint', runner: 'r4', conclusion: 'failure' }),
-    // Cancelled because the whole of attempt 2 was cancelled.
-    job({ id: 5, attempt: 2, name: 'test 01', runner: 'r5', conclusion: 'cancelled' }),
-    // Still running in the current attempt.
-    job({ id: 6, attempt: 3, name: 'test 01', status: 'in_progress', conclusion: null }),
-    // Cancelled in the current attempt, which has no conclusion yet.
-    job({ id: 7, attempt: 3, name: 'test 02', runner: 'r7', conclusion: 'cancelled' }),
-  ];
-  const attemptConclusions = new Map([
-    [1, 'failure'],
-    [2, 'cancelled'],
-  ]);
-
-  it('lists failed and cancelled packed jobs with no record, except in a cancelled attempt', () => {
-    const report = analyzeAttempts(data({ records, jobs, attemptConclusions }), {
-      runUrl,
-      attempt: 3,
-      jobPatterns: ['test *'],
-    });
-    expect(report.unrecordedJobs.map((j) => j.id)).toEqual([2, 3, 7]);
-    const text = reportSummary(report, 'default');
-    expect(text).toContain(
-      '| [test 02](https://github.com/o/r/actions/runs/7/job/2) | 1 | cancelled |',
+describe('analyzeAttempts with skipped units', () => {
+  it('counts a unit the budget skipped on its latest attempt as failing, not passed', () => {
+    const report = analyzeAttempts(
+      data({
+        records: [
+          { attempt: 1, record: record('01', [pass('a'), pass('b')]) },
+          {
+            attempt: 2,
+            record: record('01', [{ name: 'a', seconds: 60, outcome: 'failure', timedOut: true }], {
+              skipped: ['b'],
+            }),
+          },
+        ],
+      }),
+      { runUrl, attempt: 2, jobPatterns: [] },
+    );
+    expect(report.failing.map((u) => u.name)).toEqual(['a', 'b']);
+    expect(reportSummary(report, 'default')).toContain(
+      `| b | [attempt 2](${runUrl}/attempts/2) (group 01, skipped) |`,
     );
   });
 
-  it('lists none without job patterns, since it cannot tell packed jobs apart', () => {
-    const report = analyzeAttempts(data({ records, jobs, attemptConclusions }), {
+  it('does not call a unit flaky for being skipped and then passing', () => {
+    const report = analyzeAttempts(
+      data({
+        records: [
+          { attempt: 1, record: record('01', [fail('a')], { skipped: ['b'] }) },
+          { attempt: 2, record: record('01', [pass('a'), pass('b')]) },
+        ],
+      }),
+      { runUrl, attempt: 2, jobPatterns: [] },
+    );
+    expect(report.flaky.map((u) => u.name)).toEqual(['a']);
+    expect(report.failing).toEqual([]);
+  });
+});
+
+/** The check-run annotation GitHub writes on a job that hit timeout-minutes. */
+const TIMEOUT_ANNOTATION = 'The job has exceeded the maximum execution time of 5m0s';
+
+describe('jobs that left no timings', () => {
+  // Attempt 1: one packed job hit timeout-minutes and every other job passed, so the attempt
+  // itself ended cancelled. Attempt 2: the whole run was cancelled by hand while it ran.
+  const records: TimingRecord[] = [
+    record('01', [fail('a')], { runner: 'r-recorded', attempt: 1 }),
+    record('03', [pass('c')], { runner: 'r3', attempt: 1 }),
+  ];
+  const jobs: AttemptJob[] = [
+    // Failed, and its record names its runner: already reported through its units.
+    job({ id: 1, attempt: 1, name: 'test (01, a)', runner: 'r-recorded', conclusion: 'failure' }),
+    // Hit timeout-minutes: cancelled, with the timeout annotation, and uploaded nothing.
+    job({ id: 2, attempt: 1, name: 'test (02, b + d)', runner: 'r2', conclusion: 'cancelled' }),
+    job({ id: 3, attempt: 1, name: 'test (03, c)', runner: 'r3' }),
+    // Failed before run mode could upload anything.
+    job({ id: 4, attempt: 1, name: 'test (04, e)', runner: 'r4', conclusion: 'failure' }),
+    // Not a packed job.
+    job({ id: 5, attempt: 1, name: 'lint', runner: 'r5', conclusion: 'failure' }),
+    // Cancelled with the rest of attempt 2: no timeout annotation.
+    job({ id: 6, attempt: 2, name: 'test (01, a)', runner: 'r6', conclusion: 'cancelled' }),
+    // Still running in the current attempt.
+    job({ id: 7, attempt: 3, name: 'test (01, a)', status: 'in_progress', conclusion: null }),
+  ];
+  const annotations: Record<number, string[]> = { 2: [TIMEOUT_ANNOTATION], 6: [] };
+  const client = (overrides: Partial<ReportClient> = {}): ReportClient => ({
+    listArtifacts: async () =>
+      records.map((r, index) => ({
+        id: index,
+        name: `actions-packed-timings-default-${r.group}-${r.attempt}`,
+      })),
+    readArtifact: async (_runId, id) => [JSON.stringify(records[id])],
+    listAttemptJobs: async (_runId, attempt) => jobs.filter((j) => j.attempt === attempt),
+    jobTimedOut: async (jobId) =>
+      (annotations[jobId] ?? []).some((m) => /exceeded the maximum execution time/.test(m)),
+    ...overrides,
+  });
+  const options = {
+    runId: 7,
+    attempt: 3,
+    pool: 'default',
+    jobPatterns: ['test (*)'],
+    concurrency: 2,
+  };
+
+  it('lists a timed-out job and a failed job, but not jobs of a cancelled run', async () => {
+    const loaded = await loadReport(client(), options);
+    expect(loaded.warnings).toEqual([]);
+    const report = analyzeAttempts(loaded, {
       runUrl,
       attempt: 3,
-      jobPatterns: [],
+      jobPatterns: options.jobPatterns,
     });
+    expect(report.unrecordedJobs.map(({ job, result }) => [job.id, result])).toEqual([
+      [2, 'timed out'],
+      [4, 'failed'],
+    ]);
+    expect(report.matchedJobs).toBe(6);
+    expect(reportSummary(report, 'default')).toContain(
+      `| [test (02, b + d)](${runUrl}/job/2) | 1 | timed out |`,
+    );
+  });
+
+  it('only asks about cancelled packed jobs that left no timings', async () => {
+    const asked: number[] = [];
+    await loadReport(
+      client({
+        jobTimedOut: async (jobId) => {
+          asked.push(jobId);
+          return false;
+        },
+      }),
+      options,
+    );
+    expect(asked.sort()).toEqual([2, 6]);
+  });
+
+  it('lists every cancelled job, labelled, with one warning, when annotations are refused', async () => {
+    const loaded = await loadReport(
+      client({
+        jobTimedOut: async () => {
+          throw new Error('Resource not accessible by integration');
+        },
+      }),
+      options,
+    );
+    expect(loaded.warnings).toHaveLength(1);
+    expect(loaded.warnings[0]).toMatch(/2 cancelled jobs.*checks: read/);
+    const report = analyzeAttempts(loaded, {
+      runUrl,
+      attempt: 3,
+      jobPatterns: options.jobPatterns,
+    });
+    expect(report.unrecordedJobs.map(({ job, result }) => [job.id, result])).toEqual([
+      [2, 'cancelled: timeout or run cancelled'],
+      [4, 'failed'],
+      [6, 'cancelled: timeout or run cancelled'],
+    ]);
+  });
+
+  it('lists none without job patterns, since it cannot tell packed jobs apart', async () => {
+    const loaded = await loadReport(client(), { ...options, jobPatterns: [] });
+    const report = analyzeAttempts(loaded, { runUrl, attempt: 3, jobPatterns: [] });
     expect(report.unrecordedJobs).toEqual([]);
+    expect(report.matchedJobs).toBe(0);
+  });
+
+  it('matches a pattern holding spaces and commas against one job name', async () => {
+    const loaded = await loadReport(client(), { ...options, jobPatterns: ['test (02, b + d)'] });
+    const report = analyzeAttempts(loaded, {
+      runUrl,
+      attempt: 3,
+      jobPatterns: ['test (02, b + d)'],
+    });
+    expect(report.matchedJobs).toBe(1);
+    expect(report.unrecordedJobs.map(({ job }) => job.id)).toEqual([2]);
   });
 });
 
@@ -202,7 +314,7 @@ describe('loadReport', () => {
       ],
       readArtifact: async (_runId, id) => [artifacts[id] ?? 'not json'],
       listAttemptJobs: async (_runId, attempt) => [job({ id: attempt, attempt })],
-      attemptConclusion: async () => 'failure',
+      jobTimedOut: async () => false,
       ...overrides,
     };
   }
@@ -215,11 +327,26 @@ describe('loadReport', () => {
       [2, 'success'],
     ]);
     expect(result.jobs.map((j) => j.attempt)).toEqual([1, 2]);
-    // Only earlier attempts have ended.
-    expect([...result.attemptConclusions.keys()]).toEqual([1]);
     expect(result.warnings).toEqual([]);
     const report = analyzeAttempts(result, { runUrl, attempt: 2, jobPatterns: [] });
     expect(report.flaky.map((u) => u.name)).toEqual(['a']);
+  });
+
+  it('drops a record naming a unit run mode would refuse, with a warning', async () => {
+    const result = await loadReport(
+      fakeClient({
+        listArtifacts: async () => [{ id: 1, name: 'actions-packed-timings-default-01-1' }],
+        readArtifact: async () => [
+          JSON.stringify(record('01', [fail('a | b\n# heading')])),
+          JSON.stringify(record('02', [pass('ok')], { skipped: ['`x`'] })),
+          JSON.stringify(record('03', [pass('fine')])),
+        ],
+      }),
+      options,
+    );
+    expect(result.records.map((r) => r.record.group)).toEqual(['03']);
+    expect(result.warnings).toHaveLength(2);
+    expect(result.warnings[0]).toMatch(/would not run/);
   });
 
   it('turns every failure into a warning instead of throwing', async () => {
@@ -237,6 +364,25 @@ describe('loadReport', () => {
     expect(result.records).toEqual([]);
     expect(result.warnings.some((w) => /403/.test(w))).toBe(true);
     expect(result.warnings.some((w) => /rate limited/.test(w))).toBe(true);
+  });
+});
+
+describe('tableCell', () => {
+  it('keeps text from external sources inside one table cell', () => {
+    expect(tableCell('a | b `c` [d]\nnext')).toBe('a \\| b \\`c\\` \\[d\\] next');
+  });
+
+  it('escapes a group and a job name in the summary', () => {
+    const report = analyzeAttempts(
+      data({
+        records: [{ attempt: 1, record: record('g|1', [fail('a')]) }],
+        jobs: [job({ id: 9, attempt: 1, name: 'test | `x`', conclusion: 'failure' })],
+      }),
+      { runUrl, attempt: 1, jobPatterns: ['test *'] },
+    );
+    const text = reportSummary(report, 'default');
+    expect(text).toContain('(group g\\|1)');
+    expect(text).toContain('[test \\| \\`x\\`]');
   });
 });
 

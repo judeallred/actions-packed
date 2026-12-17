@@ -6,7 +6,7 @@ import * as core from '@actions/core';
 import { exec } from '@actions/exec';
 import { booleanInput, describeError, numberInput } from './inputs.js';
 import { timingArtifactName } from './naming.js';
-import { runStoppable } from './process.js';
+import { exitForSignal, runStoppable } from './process.js';
 import { driftWarning, failureMessage, runSummary, runUnits } from './run.js';
 import type { TimingRecord } from './timings.js';
 import { parseList } from './units.js';
@@ -49,7 +49,17 @@ export async function runStep(): Promise<void> {
         }
         // With a budget, the unit runs in its own process group so it can be stopped as a whole.
         core.info(`[command]${shell} ${[...shellArgs, line].join(' ')}`);
-        return runStoppable(shell, [...shellArgs, line], { ...options, timeoutMs: timeLimitMs });
+        const result = await runStoppable(shell, [...shellArgs, line], {
+          ...options,
+          timeoutMs: timeLimitMs,
+        });
+        if (result.abandoned) {
+          core.warning(
+            `Some processes of ${env.ACTIONS_PACKED_UNIT} could not be confirmed stopped, so they may still be running.`,
+            { title: 'Actions Packed unit stop' },
+          );
+        }
+        return result;
       },
       now: () => performance.now(),
       startGroup: (name) => core.startGroup(name),
@@ -60,6 +70,12 @@ export async function runStep(): Promise<void> {
         }),
     },
   );
+
+  if (result.interrupted) {
+    // The job is being cancelled. Report nothing, so a cancellation is not recorded as a failure.
+    core.info(`Received ${result.interrupted} while a unit ran, so stopping without reporting.`);
+    exitForSignal(result.interrupted);
+  }
 
   const warning = driftWarning({
     totalSeconds: result.totalSeconds,
@@ -83,6 +99,7 @@ export async function runStep(): Promise<void> {
       ...(runner ? { runner } : {}),
       ...(Number.isInteger(attempt) && attempt >= 1 ? { attempt } : {}),
       ...(job ? { job } : {}),
+      ...(result.skipped.length > 0 ? { skipped: result.skipped } : {}),
     };
     const directory = await mkdtemp(join(tmpdir(), 'actions-packed-'));
     const file = join(directory, 'timings.json');

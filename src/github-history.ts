@@ -88,13 +88,15 @@ export function githubHistoryClient(
       }));
     },
 
-    async attemptConclusion(runId, attempt) {
-      const response = await octokit.rest.actions.getWorkflowRunAttempt({
+    async jobTimedOut(jobId) {
+      const annotations = await octokit.paginate(octokit.rest.checks.listAnnotations, {
         ...repository,
-        run_id: runId,
-        attempt_number: attempt,
+        check_run_id: jobId,
+        per_page: 100,
       });
-      return response.data.conclusion;
+      return annotations.some((annotation) =>
+        /exceeded the maximum execution time/i.test(annotation.message ?? ''),
+      );
     },
 
     async listArtifacts(runId) {

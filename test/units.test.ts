@@ -93,13 +93,32 @@ describe('resolveUnits', () => {
         scriptPrefix: 'it:',
         exclude: 'skip-*',
       }),
-    ).toEqual({ units: ['a', 'b', 'extra'], excluded: ['skip-me'], unmatchedExcludes: [] });
+    ).toEqual({
+      units: ['a', 'b', 'extra'],
+      excluded: ['skip-me'],
+      unsafeExcluded: [],
+      unmatchedExcludes: [],
+    });
   });
 
   it('reports exclude patterns that match nothing', async () => {
     expect(
       await resolveUnits({ units: 'a b', packageJson: '', scriptPrefix: '', exclude: 'b gone*' }),
-    ).toEqual({ units: ['a'], excluded: ['b'], unmatchedExcludes: ['gone*'] });
+    ).toEqual({ units: ['a'], excluded: ['b'], unsafeExcluded: [], unmatchedExcludes: ['gone*'] });
+  });
+
+  it('keeps an excluded name that could never be a unit out of the excluded list', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'actions-packed-test-'));
+    const file = join(directory, 'package.json');
+    await writeFile(file, JSON.stringify({ scripts: { 'it:a': '', 'it:old one|x': '' } }));
+    expect(
+      await resolveUnits({ units: '', packageJson: file, scriptPrefix: 'it:', exclude: 'old*' }),
+    ).toEqual({
+      units: ['a'],
+      excluded: [],
+      unsafeExcluded: ['old one|x'],
+      unmatchedExcludes: [],
+    });
   });
 
   it('rejects an unsafe discovered name', async () => {

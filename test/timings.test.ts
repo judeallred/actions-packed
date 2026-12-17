@@ -50,6 +50,7 @@ describe('parseTimingRecord', () => {
     ['bad runner', JSON.stringify({ version: 1, pool: 'p', group: 'g', units: [], runner: 7 })],
     ['bad attempt', JSON.stringify({ version: 1, pool: 'p', group: 'g', units: [], attempt: 0 })],
     ['bad job', JSON.stringify({ version: 1, pool: 'p', group: 'g', units: [], job: 1 })],
+    ['bad skipped', JSON.stringify({ version: 1, pool: 'p', group: 'g', units: [], skipped: [1] })],
     [
       'bad timedOut',
       JSON.stringify({
@@ -68,6 +69,7 @@ describe('parseTimingRecord', () => {
       ...record([{ name: 'a', seconds: 30, outcome: 'failure', timedOut: true }], 'runner-1'),
       attempt: 2,
       job: 'test',
+      skipped: ['b', 'c'],
     };
     expect(parseTimingRecord(JSON.stringify(full))).toEqual(full);
   });
@@ -141,6 +143,7 @@ describe('compatibility with older 3.x plan steps', () => {
       ),
       attempt: 3,
       job: 'test',
+      skipped: ['c', 'd'],
     };
     expect(acceptedBy300(JSON.stringify(newest))).toBe(true);
   });
